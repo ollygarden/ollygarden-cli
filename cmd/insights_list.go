@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -188,8 +189,15 @@ func runInsightsList(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+var (
+	insightStatuses    = []string{"active", "archived", "muted"}
+	insightImpacts     = []string{"Critical", "Important", "Normal", "Low"}
+	insightSignalTypes = []string{"trace", "metric", "log", "resource"}
+	insightSortFields  = []string{"created_at", "detected_ts", "updated_at", "impact", "signal_type"}
+)
+
 func validateInsightsListFilters() error {
-	if !csvValuesAllowed(insightsListStatus, "active", "archived", "muted") {
+	if !csvValuesAllowed(insightsListStatus, insightStatuses...) {
 		return fmt.Errorf("--status must contain only: active, archived, muted")
 	}
 	if insightsListInsightType != "" {
@@ -204,10 +212,10 @@ func validateInsightsListFilters() error {
 			}
 		}
 	}
-	if !csvValuesAllowed(insightsListImpact, "Critical", "Important", "Normal", "Low") {
+	if !csvValuesAllowed(insightsListImpact, insightImpacts...) {
 		return fmt.Errorf("--impact must contain only: Critical, Important, Normal, Low")
 	}
-	if insightsListSignalType != "" && insightsListSignalType != "trace" && insightsListSignalType != "metric" && insightsListSignalType != "log" && insightsListSignalType != "resource" {
+	if insightsListSignalType != "" && !slices.Contains(insightSignalTypes, insightsListSignalType) {
 		return fmt.Errorf("--signal-type must be one of: trace, metric, log, resource")
 	}
 	for flag, value := range map[string]string{"--date-from": insightsListDateFrom, "--date-to": insightsListDateTo} {
@@ -228,7 +236,7 @@ func validateInsightsListFilters() error {
 	if strings.HasPrefix(sortField, "+") || strings.HasPrefix(sortField, "-") {
 		sortField = sortField[1:]
 	}
-	if insightsListSort == "" || !csvValuesAllowed(sortField, "created_at", "detected_ts", "updated_at", "impact", "signal_type") {
+	if insightsListSort == "" || !csvValuesAllowed(sortField, insightSortFields...) {
 		return fmt.Errorf("--sort must use an optional +/- prefix and one of: created_at, detected_ts, updated_at, impact, signal_type")
 	}
 	return nil
