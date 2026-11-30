@@ -68,9 +68,9 @@ func (d openAPIDocument) bodyEnum(schema, property string) []string {
 func TestFlagValuesMatchOpenAPI(t *testing.T) {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 	resp, err := httpClient.Get(liveOpenAPIDocument)
-	require.NoError(t, err)
+	require.NoError(t, err, "could not download %s; this is the API being unreachable, not a flag difference", liveOpenAPIDocument)
 	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", liveOpenAPIDocument)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%s did not answer 200; this is the API being unhealthy, not a flag difference", liveOpenAPIDocument)
 	var doc openAPIDocument
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&doc))
 

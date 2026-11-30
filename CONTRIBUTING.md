@@ -53,7 +53,9 @@ material agent involvement in the pull request description.
 
    One test downloads the OpenAPI document Olive serves in production and
    compares flag values with it, so `go test` needs network access. A failure
-   there on an unrelated change means Olive changed: update the CLI to match.
+   that names a command and a flag means Olive changed: update the CLI to
+   match. A failure to download the document means the API is unreachable:
+   run the test again later.
 
 ## Pull request expectations
 
