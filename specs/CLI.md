@@ -374,15 +374,26 @@ ollygarden insights list [flags]
 | `--service-id` | UUID | | no | Filter by service |
 | `--status` | string | | no | Comma-separated: `active`, `archived`, `muted` |
 | `--insight-type` | string | | no | 1-100 comma-separated exact insight type names (each 1-128 characters) |
-| `--signal-type` | string | | no | `trace`, `metric`, `log` |
+| `--signal-type` | string | | no | `trace`, `metric`, `log`, `resource` |
 | `--impact` | string | | no | Comma-separated: `Critical`, `Important`, `Normal`, `Low` |
-| `--date-from` | RFC3339 | | no | Filter created_at >= |
-| `--date-to` | RFC3339 | | no | Filter created_at <= |
-| `--sort` | string | `-detected_ts` | no | Prefix `+`/`-` for ASC/DESC. Fields: `detected_ts`, `created_at`, `updated_at`, `impact`, `signal_type` |
+| `--date-from` | RFC3339 | | no | Filter `created_at` >= this date |
+| `--date-to` | RFC3339 | | no | Filter `created_at` <= this date |
+| `--sort` | string | `-created_at` | no | Prefix `+`/`-` for ASC/DESC. Fields: `detected_ts`, `created_at`, `updated_at`, `impact`, `signal_type` |
 | `--snapshot` | bool | false | no | Start a mutation-stable snapshot |
 | `--cursor` | string | | no | Continue with Olive's opaque cursor and the same filters/sort |
 | `--all` | bool | false | no | Read every page from one snapshot in human or quiet mode |
 | `--max-pages` | int | 0 | no | With `--all`, stop after N pages and release the unfinished snapshot; 0 means unlimited |
+
+Human columns: `ID`, `TYPE`, `IMPACT`, `SIGNAL`, `SERVICE`, `CREATED`.
+`CREATED` is `created_at`, the column `--date-from`/`--date-to` filter and the
+default sort order on. `detected_ts`, when the problem was observed, can
+differ from `created_at` by several days and stays available in JSON output.
+
+`--signal-type` values name *where* the finding lives in the OTLP model, not
+which signal carried the evidence: a resource-attribute finding is always
+`resource`, even when what it describes is a metric or a log. Filtering on
+`metric` will not return it, so an empty `--signal-type metric` result does
+not mean there are no metric-related problems.
 
 | API | `GET /api/v1/insights?limit=&offset=&service_id=&status=&insight_type=&signal_type=&impact=&date_from=&date_to=&sort=&snapshot=&cursor=`; bounded scans release with `DELETE /api/v1/insights/snapshot` |
 |---|---|
@@ -615,6 +626,10 @@ ollygarden webhooks test <webhook-id>
 
 | API | `POST /api/v1/webhooks/{webhook_id}/test` |
 |---|---|
+
+Human output shows `Success` and `Status Code`. Redirects are not followed, so a 3xx is shown as-is with `Success: false`. When the endpoint sent no response, `Status Code` is `0` and, when the API reports why, the output adds an `Error` row with its category (`blocked_destination`, `timeout`, `tls_error`, or `connection_failed`) and, for those known categories, a one-line `Hint` row. An unknown category is shown without a hint.
+
+A delivery-level failure (`Success: false`) is a result, not a CLI error: the command exits `0`; scripts can check `--json` output with `jq -e .data.success`. When the stored URL is malformed or names a blocked host, the API rejects the request with HTTP 400 before connecting, and the command prints the API error and exits `2`. `--json` prints the API envelope unchanged.
 
 ---
 

@@ -33,6 +33,7 @@ type insightsListItem struct {
 	Status      string              `json:"status"`
 	ServiceName string              `json:"service_name"`
 	InsightType *insightTypeCompact `json:"insight_type"`
+	CreatedAt   string              `json:"created_at"`
 	DetectedTS  string              `json:"detected_ts"`
 }
 
@@ -50,11 +51,11 @@ func init() {
 	insightsListCmd.Flags().StringVar(&insightsListServiceID, "service-id", "", "Filter by service ID")
 	insightsListCmd.Flags().StringVar(&insightsListStatus, "status", "", "Filter by status (comma-separated: active, archived, muted)")
 	insightsListCmd.Flags().StringVar(&insightsListInsightType, "insight-type", "", "Filter by exact insight type names (comma-separated, 1-100 values, each 1-128 characters)")
-	insightsListCmd.Flags().StringVar(&insightsListSignalType, "signal-type", "", "Filter by signal type (trace, metric, log)")
+	insightsListCmd.Flags().StringVar(&insightsListSignalType, "signal-type", "", "Filter by signal type (trace, metric, log, resource). Each names where the finding lives in the OTLP model, not which signal carried the evidence: a resource-attribute finding is always \"resource\", even if what it describes is a metric.")
 	insightsListCmd.Flags().StringVar(&insightsListImpact, "impact", "", "Filter by impact (comma-separated: Critical, Important, Normal, Low)")
-	insightsListCmd.Flags().StringVar(&insightsListDateFrom, "date-from", "", "Filter from date (RFC3339)")
-	insightsListCmd.Flags().StringVar(&insightsListDateTo, "date-to", "", "Filter to date (RFC3339)")
-	insightsListCmd.Flags().StringVar(&insightsListSort, "sort", "-detected_ts", "Sort field (prefix +/- for asc/desc: detected_ts, created_at, updated_at, impact, signal_type)")
+	insightsListCmd.Flags().StringVar(&insightsListDateFrom, "date-from", "", "Filter created_at >= this date (RFC3339)")
+	insightsListCmd.Flags().StringVar(&insightsListDateTo, "date-to", "", "Filter created_at <= this date (RFC3339)")
+	insightsListCmd.Flags().StringVar(&insightsListSort, "sort", "-created_at", "Sort field (prefix +/- for asc/desc: detected_ts, created_at, updated_at, impact, signal_type)")
 	insightsListCmd.Flags().BoolVar(&insightsListSnapshot.enabled, "snapshot", false, "Start a mutation-stable snapshot")
 	insightsListCmd.Flags().StringVar(&insightsListSnapshot.cursor, "cursor", "", "Continue with an opaque snapshot cursor")
 	insightsListCmd.Flags().BoolVar(&insightsListSnapshot.all, "all", false, "Read all pages from one mutation-stable snapshot")
@@ -161,7 +162,8 @@ func runInsightsList(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	headers := []string{"ID", "TYPE", "IMPACT", "SIGNAL", "SERVICE", "DETECTED"}
+	// CREATED is what --date-from/--date-to and the default sort act on, so it must be visible.
+	headers := []string{"ID", "TYPE", "IMPACT", "SIGNAL", "SERVICE", "CREATED"}
 	rows := make([][]string, len(insights))
 	for i, ins := range insights {
 		displayName := "\u2014"
@@ -172,7 +174,7 @@ func runInsightsList(cmd *cobra.Command, args []string) error {
 			impact = ins.InsightType.Impact
 			signalType = ins.InsightType.SignalType
 		}
-		rows[i] = []string{ins.ID, displayName, impact, signalType, ins.ServiceName, ins.DetectedTS}
+		rows[i] = []string{ins.ID, displayName, impact, signalType, ins.ServiceName, ins.CreatedAt}
 	}
 
 	f.PrintTable(headers, rows)
@@ -205,8 +207,8 @@ func validateInsightsListFilters() error {
 	if !csvValuesAllowed(insightsListImpact, "Critical", "Important", "Normal", "Low") {
 		return fmt.Errorf("--impact must contain only: Critical, Important, Normal, Low")
 	}
-	if insightsListSignalType != "" && insightsListSignalType != "trace" && insightsListSignalType != "metric" && insightsListSignalType != "log" {
-		return fmt.Errorf("--signal-type must be one of: trace, metric, log")
+	if insightsListSignalType != "" && insightsListSignalType != "trace" && insightsListSignalType != "metric" && insightsListSignalType != "log" && insightsListSignalType != "resource" {
+		return fmt.Errorf("--signal-type must be one of: trace, metric, log, resource")
 	}
 	for flag, value := range map[string]string{"--date-from": insightsListDateFrom, "--date-to": insightsListDateTo} {
 		if value != "" {
