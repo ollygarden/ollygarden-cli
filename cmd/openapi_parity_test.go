@@ -74,12 +74,22 @@ func TestFlagValuesMatchOpenAPI(t *testing.T) {
 	var doc openAPIDocument
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&doc))
 
+	// --sort takes a field with an optional +/- prefix; Olive lists each prefixed form.
+	var insightSorts []string
+	for _, field := range insightSortFields {
+		insightSorts = append(insightSorts, "+"+field, "-"+field)
+	}
+
 	tests := []struct {
 		command string
 		flag    string
 		cli     []string
 		olive   []string
 	}{
+		{"insights list", "--status", insightStatuses, doc.queryEnum("/v1/insights", "status")},
+		{"insights list", "--impact", insightImpacts, doc.queryEnum("/v1/insights", "impact")},
+		{"insights list", "--signal-type", insightSignalTypes, doc.queryEnum("/v1/insights", "signal_type")},
+		{"insights list", "--sort", insightSorts, doc.queryEnum("/v1/insights", "sort")},
 		{"analytics log-volume", "--period", slices.Collect(maps.Keys(validLogVolumePeriods)), doc.queryEnum("/v1/analytics/log-volume", "period")},
 		{"services grouped", "--sort", slices.Collect(maps.Keys(allowedSorts)), doc.queryEnum("/v1/services/grouped", "sort")},
 		{"services grouped", "--order", servicesGroupedOrders, doc.queryEnum("/v1/services/grouped", "order")},

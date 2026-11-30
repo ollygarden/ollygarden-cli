@@ -51,9 +51,9 @@ material agent involvement in the pull request description.
    golangci-lint run
    ```
 
-   `cmd/testdata/olive-openapi.json` pins Olive's OpenAPI document so a test can
-   compare flag values with it. Refresh it with `go generate ./cmd` and review
-   any test failure that follows.
+   One test downloads the OpenAPI document Olive serves in production and
+   compares flag values with it, so `go test` needs network access. A failure
+   there on an unrelated change means Olive changed: update the CLI to match.
 
 ## Pull request expectations
 
