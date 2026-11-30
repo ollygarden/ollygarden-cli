@@ -206,6 +206,27 @@ func TestInsightsListSnapshotErrors(t *testing.T) {
 	}
 }
 
+func TestInsightsListInvalidSignalTypeRejectedBeforeRequest(t *testing.T) {
+	setupInsightsListServer(t, func(w http.ResponseWriter, r *http.Request) { t.Fatal("unexpected request") })
+	_, _, err := executeCommand("insights", "list", "--signal-type", "span")
+	require.ErrorContains(t, err, "--signal-type must be one of: trace, metric, log, resource")
+}
+
+func TestInsightsListSignalTypeResourceAccepted(t *testing.T) {
+	i1 := insightsListItemJSON("ins-1", "active", "my-service", "Missing Service Name", "Normal", "resource", "2026-02-15T00:00:00Z", "2026-02-19T10:00:00Z")
+	body := orgInsightsListResponse(i1, 1, false)
+
+	setupInsightsListServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "resource", r.URL.Query().Get("signal_type"))
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(body))
+	})
+
+	out, _, err := executeCommand("insights", "list", "--signal-type", "resource")
+	require.NoError(t, err)
+	assert.Contains(t, out, "resource")
+}
+
 func TestInsightsListCursorOffsetRejectedBeforeRequest(t *testing.T) {
 	setupInsightsListServer(t, func(w http.ResponseWriter, r *http.Request) { t.Fatal("unexpected request") })
 	_, _, err := executeCommand("insights", "list", "--cursor", "opaque", "--offset", "1")
