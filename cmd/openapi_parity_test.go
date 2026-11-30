@@ -3,14 +3,16 @@ package cmd
 import (
 	"encoding/json"
 	"maps"
-	"os"
+	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-//go:generate sh -c "curl -fsSL https://api.ollygarden.cloud/openapi.json -o testdata/olive-openapi.json"
+// Compared with the document production serves, so a change in Olive fails here and not in front of a user.
+const liveOpenAPIDocument = "https://api.ollygarden.cloud/openapi.json"
 
 // knownDifferences lists "command --flag" pairs whose CLI values differ from
 // the document on purpose. Each entry needs a one-line reason.
@@ -21,7 +23,10 @@ type openAPIOperation struct {
 		Name   string `json:"name"`
 		In     string `json:"in"`
 		Schema struct {
-			Enum []string `json:"enum"`
+			Enum  []string `json:"enum"`
+			Items struct {
+				Enum []string `json:"enum"`
+			} `json:"items"`
 		} `json:"schema"`
 	} `json:"parameters"`
 }
@@ -46,7 +51,8 @@ func (d openAPIDocument) queryEnum(path, param string) []string {
 	}
 	for _, p := range item.Get.Parameters {
 		if p.In == "query" && p.Name == param {
-			return p.Schema.Enum
+			// A parameter that takes several values declares its enum on the items.
+			return append(p.Schema.Enum, p.Schema.Items.Enum...)
 		}
 	}
 	return nil
@@ -60,10 +66,13 @@ func (d openAPIDocument) bodyEnum(schema, property string) []string {
 // the enum Olive declares for the same parameter. Parameters the document
 // describes only in prose have no enum and are not checked.
 func TestFlagValuesMatchOpenAPI(t *testing.T) {
-	raw, err := os.ReadFile("testdata/olive-openapi.json")
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	resp, err := httpClient.Get(liveOpenAPIDocument)
 	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", liveOpenAPIDocument)
 	var doc openAPIDocument
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&doc))
 
 	tests := []struct {
 		command string
