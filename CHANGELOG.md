@@ -11,10 +11,13 @@ file records the curated, human-readable summary.
 ## [Unreleased]
 
 ### Added
+- `analytics services` accepts `--period-start`, `--period-end` and `--service-name`, and prints the organization total.
 - PowerShell installer for checksum-verified Windows setup and user `Path` configuration.
 - `update` command for checksum-verified self-updates from stable GitHub releases on macOS, Linux, and Windows, plus a passive interactive update notice.
 
 ### Changed
+- `analytics services` exits 2, not 1, when it rejects a flag value before calling the API.
+- An API error that rejects a parameter shows the API's reason after the message, for example `Error: Invalid limit parameter: limit must not exceed 100`.
 - `webhooks test` shows why a test delivery got no response (`Error: blocked_destination`, `timeout`, `tls_error`, or `connection_failed`) with a one-line hint, and no longer prints the `Response Body` row the API stopped returning.
 
 ## [0.1.0] - 2026-04-21

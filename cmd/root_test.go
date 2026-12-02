@@ -327,6 +327,13 @@ func TestHandleRootErr_GenericErrorPrintsOnce(t *testing.T) {
 	assert.Equal(t, "boom\n", buf.String())
 }
 
+func TestHandleRootErr_UsageErrorExitsTwoAndPrintsOnce(t *testing.T) {
+	var buf bytes.Buffer
+	code := handleRootErr(fmt.Errorf("running: %w", usageErrorf("--limit must be between %d and %d", 1, 100)), &buf)
+	assert.Equal(t, exitcode.Usage, code)
+	assert.Equal(t, "running: --limit must be between 1 and 100\n", buf.String())
+}
+
 func TestHandleRootErr_APIErrorReturnsMappedExitCode(t *testing.T) {
 	cases := []struct {
 		status int

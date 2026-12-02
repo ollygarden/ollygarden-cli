@@ -443,8 +443,13 @@ ollygarden analytics services [flags]
 | Flag | Type | Default | Required | Description |
 |---|---|---|---|---|
 | `--limit` | int | 50 | no | Max services (1-100) |
+| `--period-start` | string | — | no | Start of the period (RFC3339), rounded down to the hour. Needs `--period-end` |
+| `--period-end` | string | — | no | Exclusive end of the period (RFC3339), rounded up to the hour. Needs `--period-start`, at most 90 days after it |
+| `--service-name` | string | — | no | Only this service, in every namespace and environment |
 
-| API | `GET /api/v1/analytics/services?limit=` |
+Without a period the command covers all retained history. Human mode prints the period and the organization total on stderr; the total and the percentages describe the whole organization, also when `--service-name` or `--limit` narrows the list.
+
+| API | `GET /api/v1/analytics/services?limit=&period_start=&period_end=&service_name=` |
 |---|---|
 
 ### 3.16.1 `ollygarden analytics log-volume`
