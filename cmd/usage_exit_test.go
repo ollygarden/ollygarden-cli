@@ -63,6 +63,36 @@ func TestBadFlagInputExitsWithUsageCode(t *testing.T) {
 	}
 }
 
+// Cobra's own checks on arguments and required flags must carry the usage code too.
+func TestBadArgumentsExitWithUsageCode(t *testing.T) {
+	markUsageErrors(rootCmd)
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing argument", []string{"insights", "get"}, "accepts 1 arg(s), received 0"},
+		{"extra argument", []string{"insights", "list", "extra"}, "unknown command"},
+		{"missing required flags", []string{"webhooks", "create"}, "required flag(s)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
+				t.Errorf("bad input reached the API: %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusInternalServerError)
+			})
+
+			_, _, err := executeCommand(tt.args...)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+			assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
+		})
+	}
+}
+
 // A failure that is not bad input keeps the general code.
 func TestNonUsageFailureKeepsGeneralCode(t *testing.T) {
 	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {

@@ -154,7 +154,34 @@ func NewVersionedClient(apiVersion client.APIVersion) *client.Client {
 func Execute() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	markUsageErrors(rootCmd)
 	os.Exit(handleRootErr(rootCmd.ExecuteContext(ctx), os.Stderr))
+}
+
+// markUsageErrors gives cobra's own checks on arguments and required flags the usage exit code, on c and every command under it.
+func markUsageErrors(c *cobra.Command) {
+	if validate := c.Args; validate != nil {
+		c.Args = func(cmd *cobra.Command, args []string) error {
+			return asUsageError(validate(cmd, args))
+		}
+	}
+	if c.RunE != nil && c.PreRunE == nil {
+		// Cobra checks required flags right after this hook and returns a plain error, so the check runs here first.
+		c.PreRunE = func(cmd *cobra.Command, _ []string) error {
+			return asUsageError(cmd.ValidateRequiredFlags())
+		}
+	}
+	for _, child := range c.Commands() {
+		markUsageErrors(child)
+	}
+}
+
+func asUsageError(err error) error {
+	var usageErr *usageError
+	if err == nil || errors.As(err, &usageErr) {
+		return err
+	}
+	return usageErrorf("%s", err)
 }
 
 // usageError marks input rejected before any request, by the flag parser or by the command, so the process exits 2.
