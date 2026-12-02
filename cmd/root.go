@@ -46,7 +46,7 @@ var rootCmd = &cobra.Command{
 		// skip the validation and fail later at the HTTP layer with an
 		// unhelpful "unsupported protocol scheme" error.
 		if apiURL != "" && !strings.HasPrefix(apiURL, "http://") && !strings.HasPrefix(apiURL, "https://") {
-			return fmt.Errorf("--api-url must include scheme (e.g., https://api.ollygarden.cloud)")
+			return usageErrorf("--api-url must include scheme (e.g., https://api.ollygarden.cloud)")
 		}
 
 		if skipAuthResolution(cmd) {
@@ -118,6 +118,11 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&contextName, "context", "", "Use a specific saved context for this invocation (overrides current-context, OLLYGARDEN_CONTEXT)")
 	rootCmd.PersistentFlags().BoolVar(&jsonMode, "json", false, "Output raw JSON")
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "Suppress non-essential output")
+
+	// Subcommands inherit this, so a flag the parser rejects exits 2 on every command.
+	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return usageErrorf("%s", err)
+	})
 }
 
 // SetBuildInfo sets the CLI build metadata. Values come from ldflags at release time.
@@ -152,7 +157,7 @@ func Execute() {
 	os.Exit(handleRootErr(rootCmd.ExecuteContext(ctx), os.Stderr))
 }
 
-// usageError marks a flag value the command rejected before any request, so the process exits 2.
+// usageError marks input rejected before any request, by the flag parser or by the command, so the process exits 2.
 type usageError struct {
 	msg string
 }

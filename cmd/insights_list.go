@@ -65,10 +65,10 @@ func init() {
 
 func runInsightsList(cmd *cobra.Command, args []string) error {
 	if insightsListLimit < 1 || insightsListLimit > 100 {
-		return fmt.Errorf("--limit must be between 1 and 100")
+		return usageErrorf("--limit must be between 1 and 100")
 	}
 	if insightsListOffset < 0 {
-		return fmt.Errorf("--offset must be >= 0")
+		return usageErrorf("--offset must be >= 0")
 	}
 	if err := validateInsightsListFilters(); err != nil {
 		return err
@@ -198,30 +198,30 @@ var (
 
 func validateInsightsListFilters() error {
 	if !csvValuesAllowed(insightsListStatus, insightStatuses...) {
-		return fmt.Errorf("--status must contain only: active, archived, muted")
+		return usageErrorf("--status must contain only: active, archived, muted")
 	}
 	if insightsListInsightType != "" {
 		types := strings.Split(insightsListInsightType, ",")
 		if len(types) > 100 {
-			return fmt.Errorf("--insight-type must contain between 1 and 100 values")
+			return usageErrorf("--insight-type must contain between 1 and 100 values")
 		}
 		for _, insightType := range types {
 			length := utf8.RuneCountInString(insightType)
 			if length < 1 || length > 128 {
-				return fmt.Errorf("each --insight-type value must be between 1 and 128 characters")
+				return usageErrorf("each --insight-type value must be between 1 and 128 characters")
 			}
 		}
 	}
 	if !csvValuesAllowed(insightsListImpact, insightImpacts...) {
-		return fmt.Errorf("--impact must contain only: Critical, Important, Normal, Low")
+		return usageErrorf("--impact must contain only: Critical, Important, Normal, Low")
 	}
 	if insightsListSignalType != "" && !slices.Contains(insightSignalTypes, insightsListSignalType) {
-		return fmt.Errorf("--signal-type must be one of: trace, metric, log, resource")
+		return usageErrorf("--signal-type must be one of: trace, metric, log, resource")
 	}
 	for flag, value := range map[string]string{"--date-from": insightsListDateFrom, "--date-to": insightsListDateTo} {
 		if value != "" {
 			if _, err := time.Parse(time.RFC3339, value); err != nil {
-				return fmt.Errorf("%s must be RFC3339", flag)
+				return usageErrorf("%s must be RFC3339", flag)
 			}
 		}
 	}
@@ -229,7 +229,7 @@ func validateInsightsListFilters() error {
 		from, _ := time.Parse(time.RFC3339, insightsListDateFrom)
 		to, _ := time.Parse(time.RFC3339, insightsListDateTo)
 		if from.After(to) {
-			return fmt.Errorf("--date-from must not be after --date-to")
+			return usageErrorf("--date-from must not be after --date-to")
 		}
 	}
 	sortField := insightsListSort
@@ -237,7 +237,7 @@ func validateInsightsListFilters() error {
 		sortField = sortField[1:]
 	}
 	if insightsListSort == "" || !csvValuesAllowed(sortField, insightSortFields...) {
-		return fmt.Errorf("--sort must use an optional +/- prefix and one of: created_at, detected_ts, updated_at, impact, signal_type")
+		return usageErrorf("--sort must use an optional +/- prefix and one of: created_at, detected_ts, updated_at, impact, signal_type")
 	}
 	return nil
 }

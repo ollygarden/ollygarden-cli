@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"time"
 
@@ -20,16 +19,16 @@ type snapshotFlags struct {
 
 func (flags snapshotFlags) validate(offset int, jsonOutput bool) error {
 	if (flags.enabled || flags.cursor != "" || flags.all) && offset != 0 {
-		return fmt.Errorf("--offset cannot be combined with --snapshot, --cursor, or --all; restart with --offset 0")
+		return usageErrorf("--offset cannot be combined with --snapshot, --cursor, or --all; restart with --offset 0")
 	}
 	if flags.maxPages < 0 {
-		return fmt.Errorf("--max-pages must be >= 0")
+		return usageErrorf("--max-pages must be >= 0")
 	}
 	if flags.maxPages != 0 && !flags.all {
-		return fmt.Errorf("--max-pages requires --all")
+		return usageErrorf("--max-pages requires --all")
 	}
 	if flags.all && jsonOutput {
-		return fmt.Errorf("--all cannot be combined with --json; use --snapshot and --cursor to preserve each API response envelope")
+		return usageErrorf("--all cannot be combined with --json; use --snapshot and --cursor to preserve each API response envelope")
 	}
 	return nil
 }
