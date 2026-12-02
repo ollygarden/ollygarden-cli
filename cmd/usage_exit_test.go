@@ -65,7 +65,6 @@ func TestBadFlagInputExitsWithUsageCode(t *testing.T) {
 
 // Cobra's own checks on arguments and required flags must carry the usage code too.
 func TestBadArgumentsExitWithUsageCode(t *testing.T) {
-	markUsageErrors(rootCmd)
 
 	tests := []struct {
 		name string
@@ -95,7 +94,6 @@ func TestBadArgumentsExitWithUsageCode(t *testing.T) {
 
 // The caller's mistake is reported before a missing credential: fixing the command comes first.
 func TestMissingRequiredFlagWinsOverMissingCredentials(t *testing.T) {
-	markUsageErrors(rootCmd)
 	t.Setenv("OLLYGARDEN_API_KEY", "")
 	t.Setenv("OLLYGARDEN_CONTEXT", "")
 	t.Setenv("OLLYGARDEN_CONFIG", t.TempDir()+"/config.yaml")
@@ -110,6 +108,21 @@ func TestMissingRequiredFlagWinsOverMissingCredentials(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, exitcode.Auth, handleRootErr(err, io.Discard), "with the flags present the missing credential is the error")
+}
+
+// Cobra adds the completion commands itself, at run time; their argument checks must be covered too.
+func TestCompletionArgumentsExitWithUsageCode(t *testing.T) {
+	t.Setenv("OLLYGARDEN_API_KEY", "og_sk_test_key")
+	t.Setenv("OLLYGARDEN_CONFIG", t.TempDir()+"/config.yaml")
+
+	_, _, err := executeCommand("completion", "bash", "extra")
+
+	require.Error(t, err)
+	assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
+
+	_, _, err = executeCommand("completion", "bash")
+
+	require.NoError(t, err, "without the extra argument the script is still generated")
 }
 
 // A failure that is not bad input keeps the general code.

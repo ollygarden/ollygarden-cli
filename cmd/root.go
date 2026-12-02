@@ -119,6 +119,9 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&jsonMode, "json", false, "Output raw JSON")
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "Suppress non-essential output")
 
+	// Marked at run time, not here: cobra adds its completion commands only when the root command executes.
+	cobra.OnInitialize(func() { markUsageErrors(rootCmd) })
+
 	// Subcommands inherit this, so a flag the parser rejects exits 2 on every command.
 	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return usageErrorf("%s", err)
@@ -154,13 +157,16 @@ func NewVersionedClient(apiVersion client.APIVersion) *client.Client {
 func Execute() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	markUsageErrors(rootCmd)
 	os.Exit(handleRootErr(rootCmd.ExecuteContext(ctx), os.Stderr))
 }
 
+// usageMarked keeps markUsageErrors from wrapping a command twice, since it runs on every execution.
+var usageMarked = map[*cobra.Command]bool{}
+
 // markUsageErrors gives cobra's own checks on arguments and required flags the usage exit code, on c and every command under it.
 func markUsageErrors(c *cobra.Command) {
-	if validate := c.Args; validate != nil || c.RunE != nil {
+	if validate := c.Args; !usageMarked[c] && (validate != nil || c.RunE != nil) {
+		usageMarked[c] = true
 		// Required flags are checked here, in the argument stage, so a mistyped command fails before credentials are resolved.
 		c.Args = func(cmd *cobra.Command, args []string) error {
 			if validate != nil {
