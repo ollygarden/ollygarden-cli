@@ -152,6 +152,17 @@ func Execute() {
 	os.Exit(handleRootErr(rootCmd.ExecuteContext(ctx), os.Stderr))
 }
 
+// usageError marks a flag value the command rejected before any request, so the process exits 2.
+type usageError struct {
+	msg string
+}
+
+func (e *usageError) Error() string { return e.msg }
+
+func usageErrorf(format string, args ...any) error {
+	return &usageError{msg: fmt.Sprintf(format, args...)}
+}
+
 // handleRootErr maps a command error to an exit code and writes any
 // message that hasn't already been emitted by the command itself.
 //
@@ -166,9 +177,13 @@ func handleRootErr(err error, stderr io.Writer) int {
 	var authErr *auth.Error
 	var apiErr *client.APIError
 	var reportedErr *reportedError
+	var usageErr *usageError
 	switch {
 	case errors.As(err, &reportedErr):
 		return exitcode.General
+	case errors.As(err, &usageErr):
+		fmt.Fprintln(stderr, err)
+		return exitcode.Usage
 	case errors.As(err, &authErr):
 		fmt.Fprintln(stderr, "Error: "+authErr.Error())
 		return authErr.ExitCode

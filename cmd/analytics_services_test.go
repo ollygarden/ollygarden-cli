@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 
 	"github.com/ollygarden/ollygarden-cli/internal/client"
+	"github.com/ollygarden/ollygarden-cli/internal/exitcode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -126,6 +128,7 @@ func TestAnalyticsServicesInvalidLimit(t *testing.T) {
 	_, _, err = executeCommand("analytics", "services", "--limit", "101")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--limit")
+	assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
 }
 
 func TestAnalyticsServicesNilVersion(t *testing.T) {
@@ -231,6 +234,7 @@ func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
 			_, _, err := executeCommand(append([]string{"analytics", "services"}, tt.args...)...)
 			require.Error(t, err)
 			assert.Equal(t, tt.wantErr, err.Error())
+			assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
 		})
 	}
 }
