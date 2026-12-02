@@ -46,7 +46,7 @@ var rootCmd = &cobra.Command{
 		// skip the validation and fail later at the HTTP layer with an
 		// unhelpful "unsupported protocol scheme" error.
 		if apiURL != "" && !strings.HasPrefix(apiURL, "http://") && !strings.HasPrefix(apiURL, "https://") {
-			return fmt.Errorf("--api-url must include scheme (e.g., https://api.ollygarden.cloud)")
+			return usageErrorf("--api-url must include scheme (e.g., https://api.ollygarden.cloud)")
 		}
 
 		if skipAuthResolution(cmd) {
@@ -118,6 +118,14 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&contextName, "context", "", "Use a specific saved context for this invocation (overrides current-context, OLLYGARDEN_CONTEXT)")
 	rootCmd.PersistentFlags().BoolVar(&jsonMode, "json", false, "Output raw JSON")
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "Suppress non-essential output")
+
+	// Marked at run time, not here: cobra adds its completion commands only when the root command executes.
+	cobra.OnInitialize(func() { markUsageErrors(rootCmd) })
+
+	// Subcommands inherit this, so a flag the parser rejects exits 2 on every command.
+	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return usageErrorf("%s", err)
+	})
 }
 
 // SetBuildInfo sets the CLI build metadata. Values come from ldflags at release time.
@@ -152,7 +160,37 @@ func Execute() {
 	os.Exit(handleRootErr(rootCmd.ExecuteContext(ctx), os.Stderr))
 }
 
-// usageError marks a flag value the command rejected before any request, so the process exits 2.
+// usageMarked keeps markUsageErrors from wrapping a command twice, since it runs on every execution.
+var usageMarked = map[*cobra.Command]bool{}
+
+// markUsageErrors gives cobra's own checks on arguments and required flags the usage exit code, on c and every command under it.
+func markUsageErrors(c *cobra.Command) {
+	if validate := c.Args; !usageMarked[c] && (validate != nil || c.RunE != nil) {
+		usageMarked[c] = true
+		// Required flags are checked here, in the argument stage, so a mistyped command fails before credentials are resolved.
+		c.Args = func(cmd *cobra.Command, args []string) error {
+			if validate != nil {
+				if err := validate(cmd, args); err != nil {
+					return asUsageError(err)
+				}
+			}
+			return asUsageError(cmd.ValidateRequiredFlags())
+		}
+	}
+	for _, child := range c.Commands() {
+		markUsageErrors(child)
+	}
+}
+
+func asUsageError(err error) error {
+	var usageErr *usageError
+	if err == nil || errors.As(err, &usageErr) {
+		return err
+	}
+	return usageErrorf("%s", err)
+}
+
+// usageError marks input rejected before any request, by the flag parser or by the command, so the process exits 2.
 type usageError struct {
 	msg string
 }

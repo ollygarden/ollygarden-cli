@@ -44,7 +44,7 @@ func init() {
 
 func runLogVolume(cmd *cobra.Command, path, period string) error {
 	if _, ok := validLogVolumePeriods[period]; !ok {
-		return fmt.Errorf("--period must be one of: 1h, 6h, 12h, 24h, 7d, 30d")
+		return usageErrorf("--period must be one of: 1h, 6h, 12h, 24h, 7d, 30d")
 	}
 
 	f := output.New(cmd.OutOrStdout(), cmd.ErrOrStderr(), jsonMode, quiet)

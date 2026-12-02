@@ -80,10 +80,10 @@ func init() {
 
 func runServicesGrouped(cmd *cobra.Command, args []string) error {
 	if servicesGroupedLimit < 1 || servicesGroupedLimit > 100 {
-		return fmt.Errorf("--limit must be between 1 and 100")
+		return usageErrorf("--limit must be between 1 and 100")
 	}
 	if servicesGroupedOffset < 0 {
-		return fmt.Errorf("--offset must be >= 0")
+		return usageErrorf("--offset must be >= 0")
 	}
 	effectiveSort := servicesGroupedSort
 	if servicesGroupedView == "service" && !cmd.Flags().Changed("sort") {
@@ -93,7 +93,7 @@ func runServicesGrouped(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if servicesGroupedView != "service" && (servicesGroupedSnapshot.enabled || servicesGroupedSnapshot.cursor != "" || servicesGroupedSnapshot.all) {
-		return fmt.Errorf("--snapshot, --cursor, and --all require --view service")
+		return usageErrorf("--snapshot, --cursor, and --all require --view service")
 	}
 	if servicesGroupedView == "service" {
 		servicesGroupedSnapshot.enabled = true
@@ -218,19 +218,19 @@ func runServicesGrouped(cmd *cobra.Command, args []string) error {
 
 func validateServicesGroupedIdentityFlags(cmd *cobra.Command, effectiveSort string) error {
 	if servicesGroupedView != "" && servicesGroupedView != "service" {
-		return fmt.Errorf("--view must be service")
+		return usageErrorf("--view must be service")
 	}
 	if cmd.Flags().Changed("min-score") && (servicesGroupedMinScore < 0 || servicesGroupedMinScore > 100) {
-		return fmt.Errorf("--min-score must be between 0 and 100")
+		return usageErrorf("--min-score must be between 0 and 100")
 	}
 	if cmd.Flags().Changed("max-score") && (servicesGroupedMaxScore < 0 || servicesGroupedMaxScore > 100) {
-		return fmt.Errorf("--max-score must be between 0 and 100")
+		return usageErrorf("--max-score must be between 0 and 100")
 	}
 	if cmd.Flags().Changed("min-score") && cmd.Flags().Changed("max-score") && servicesGroupedMinScore > servicesGroupedMaxScore {
-		return fmt.Errorf("--min-score must not exceed --max-score")
+		return usageErrorf("--min-score must not exceed --max-score")
 	}
 	if servicesGroupedOrder != "" && !slices.Contains(servicesGroupedOrders, servicesGroupedOrder) {
-		return fmt.Errorf("--order must be one of: asc, desc")
+		return usageErrorf("--order must be one of: asc, desc")
 	}
 	for flag, value := range map[string]string{
 		"--query":            servicesGroupedQuery,
@@ -240,20 +240,20 @@ func validateServicesGroupedIdentityFlags(cmd *cobra.Command, effectiveSort stri
 		if cmd.Flags().Changed(strings.TrimPrefix(flag, "--")) {
 			length := len([]rune(strings.TrimSpace(value)))
 			if length < 1 || length > 128 {
-				return fmt.Errorf("%s must be between 1 and 128 characters", flag)
+				return usageErrorf("%s must be between 1 and 128 characters", flag)
 			}
 		}
 	}
 	identityFlag := servicesGroupedEnvironment != "" || cmd.Flags().Changed("min-score") || cmd.Flags().Changed("max-score") || servicesGroupedHasInsightType != "" || servicesGroupedOrder != ""
 	serviceSort := effectiveSort == "score" || effectiveSort == "name" || effectiveSort == "insight_count" || effectiveSort == "last_seen"
 	if (identityFlag || serviceSort) && servicesGroupedView != "service" {
-		return fmt.Errorf("--view service is required with service-identity filters, --order, or service-identity sort fields")
+		return usageErrorf("--view service is required with service-identity filters, --order, or service-identity sort fields")
 	}
 	if servicesGroupedView == "service" && cmd.Flags().Changed("sort") && !serviceSort {
-		return fmt.Errorf("--view service requires --sort to be one of: score, name, insight_count, last_seen")
+		return usageErrorf("--view service requires --sort to be one of: score, name, insight_count, last_seen")
 	}
 	if servicesGroupedView != "service" && !allowedSorts[effectiveSort] {
-		return fmt.Errorf("--sort must be one of: insights-first, name-asc, name-desc, created-asc, created-desc")
+		return usageErrorf("--sort must be one of: insights-first, name-asc, name-desc, created-asc, created-desc")
 	}
 	return nil
 }
