@@ -16,6 +16,9 @@ func setupAnalyticsServicesServer(t *testing.T, handler http.HandlerFunc) {
 	setupAPIServer(t, handler)
 	t.Cleanup(func() {
 		analyticsServicesLimit = oldLimit
+		analyticsServicesPeriodStart = ""
+		analyticsServicesPeriodEnd = ""
+		analyticsServicesServiceName = ""
 	})
 }
 
@@ -174,4 +177,111 @@ func TestAnalyticsServicesHelp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "List service analytics")
 	assert.Contains(t, out, "--limit")
+}
+
+func TestAnalyticsServicesPeriodAndServiceName(t *testing.T) {
+	body := analyticsServicesResponse(analyticsServiceJSON("check out", "prod", 1234567890, 45.2, "2.0.0"))
+
+	setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "limit=50&period_end=2026-11-08T00%3A00%3A00%2B01%3A00&period_start=2026-11-01T00%3A00%3A00Z&service_name=check+out", r.URL.RawQuery)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(body))
+	})
+
+	_, _, err := executeCommand("analytics", "services",
+		"--period-start", "2026-11-01T00:00:00Z",
+		"--period-end", "2026-11-08T00:00:00+01:00",
+		"--service-name", "check out")
+	require.NoError(t, err)
+}
+
+func TestAnalyticsServicesSendsNoFilterByDefault(t *testing.T) {
+	body := analyticsServicesResponse(analyticsServiceJSON("api-gateway", "prod", 1234567890, 45.2, "2.0.0"))
+
+	setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "limit=50", r.URL.RawQuery)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(body))
+	})
+
+	_, _, err := executeCommand("analytics", "services")
+	require.NoError(t, err)
+}
+
+func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
+	setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("should not reach server with an invalid period")
+	})
+
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"start without end", []string{"--period-start", "2026-11-01T00:00:00Z"}, "--period-start and --period-end must be set together"},
+		{"end without start", []string{"--period-end", "2026-11-08T00:00:00Z"}, "--period-start and --period-end must be set together"},
+		{"start not a timestamp", []string{"--period-start", "yesterday", "--period-end", "2026-11-08T00:00:00Z"}, "--period-start must be RFC3339"},
+		{"end is a date only", []string{"--period-start", "2026-11-01T00:00:00Z", "--period-end", "2026-11-08"}, "--period-end must be RFC3339"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			analyticsServicesPeriodStart, analyticsServicesPeriodEnd = "", ""
+			_, _, err := executeCommand(append([]string{"analytics", "services"}, tt.args...)...)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantErr, err.Error())
+		})
+	}
+}
+
+func TestAnalyticsServicesOrganizationTotal(t *testing.T) {
+	s1 := analyticsServiceJSON("api-gateway", "prod", 1234567890, 45.2, "2.0.0")
+	withTotals := `{"data":{"period_start":"2026-11-01T00:00:00Z","period_end":"2026-11-08T00:00:00Z",` +
+		`"organization_totals":{"total_bytes":2731344889,"metrics_bytes":1100000000,"metrics_count":2200000,"traces_bytes":1300000000,"traces_count":110000,"logs_bytes":331344889,"logs_count":430000},` +
+		`"services":[` + s1 + `]},"meta":{"timestamp":"2026-02-19T12:00:00Z","trace_id":"tr1"}}`
+
+	t.Run("printed when the API sends it", func(t *testing.T) {
+		setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(withTotals))
+		})
+
+		_, stderr, err := executeCommand("analytics", "services")
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "Organization total: 2.7 GB (metrics 1.1 GB, traces 1.3 GB, logs 331.3 MB)")
+	})
+
+	t.Run("left out when the API does not send it", func(t *testing.T) {
+		setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(analyticsServicesResponse(s1)))
+		})
+
+		_, stderr, err := executeCommand("analytics", "services")
+		require.NoError(t, err)
+		assert.NotContains(t, stderr, "Organization total")
+	})
+
+	t.Run("kept in json output", func(t *testing.T) {
+		setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(withTotals))
+		})
+
+		out, _, err := executeCommand("analytics", "services", "--json")
+		require.NoError(t, err)
+		assert.Contains(t, out, `"organization_totals"`)
+		assert.Contains(t, out, `"logs_count":430000`)
+	})
+}
+
+func TestAnalyticsServicesAPIRejectsPeriod(t *testing.T) {
+	setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"error":{"code":"INVALID_PARAMETERS","message":"period must not be wider than 90 days"},"meta":{"timestamp":"2026-02-19T12:00:00Z","trace_id":"tr1"}}`))
+	})
+
+	_, stderr, err := executeCommand("analytics", "services",
+		"--period-start", "2026-01-01T00:00:00Z", "--period-end", "2026-11-08T00:00:00Z")
+	require.Error(t, err)
+	assert.Contains(t, stderr, "period must not be wider than 90 days")
 }
