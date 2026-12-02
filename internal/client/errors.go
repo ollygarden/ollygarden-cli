@@ -2,6 +2,8 @@ package client
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/ollygarden/ollygarden-cli/internal/exitcode"
 )
@@ -15,6 +17,9 @@ type APIError struct {
 func (e *APIError) Error() string {
 	if e.ErrorResponse != nil && e.ErrorResponse.Error.Message != "" {
 		msg := fmt.Sprintf("Error: %s", e.ErrorResponse.Error.Message)
+		if reasons := detailReasons(e.ErrorResponse.Error.Details); reasons != "" {
+			msg += ": " + reasons
+		}
 		if e.ErrorResponse.Meta.TraceID != "" {
 			msg += fmt.Sprintf(" (trace_id: %s)", e.ErrorResponse.Meta.TraceID)
 		}
@@ -26,6 +31,29 @@ func (e *APIError) Error() string {
 		return msg
 	}
 	return fmt.Sprintf("Error: HTTP %d", e.StatusCode)
+}
+
+// detailReasons joins the API's per-parameter reasons, such as "limit must not exceed 100".
+// The restart and retry hints are left out: Error prints them after the trace id.
+func detailReasons(details map[string]string) string {
+	keys := make([]string, 0, len(details))
+	for key, reason := range details {
+		if key == "restart" || key == "retry" || reason == "" {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+
+	reasons := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key == "error" {
+			reasons = append(reasons, details[key])
+			continue
+		}
+		reasons = append(reasons, key+" "+details[key])
+	}
+	return strings.Join(reasons, "; ")
 }
 
 // ExitCode maps HTTP status to CLI exit code per CLI.md §5.
