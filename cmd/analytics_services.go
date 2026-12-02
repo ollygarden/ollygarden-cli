@@ -72,18 +72,19 @@ func runAnalyticsServices(cmd *cobra.Command, args []string) error {
 	if analyticsServicesLimit < 1 || analyticsServicesLimit > 100 {
 		return fmt.Errorf("--limit must be between 1 and 100")
 	}
-	if (analyticsServicesPeriodStart == "") != (analyticsServicesPeriodEnd == "") {
+	// Whether the flag was given, not its value: an empty bound must fail instead of meaning "no period".
+	hasPeriod := cmd.Flags().Changed("period-start")
+	if hasPeriod != cmd.Flags().Changed("period-end") {
 		return fmt.Errorf("--period-start and --period-end must be set together")
 	}
-	for _, bound := range []struct{ flag, value string }{
-		{"--period-start", analyticsServicesPeriodStart},
-		{"--period-end", analyticsServicesPeriodEnd},
-	} {
-		if bound.value == "" {
-			continue
-		}
-		if _, err := time.Parse(time.RFC3339, bound.value); err != nil {
-			return fmt.Errorf("%s must be RFC3339", bound.flag)
+	if hasPeriod {
+		for _, bound := range []struct{ flag, value string }{
+			{"--period-start", analyticsServicesPeriodStart},
+			{"--period-end", analyticsServicesPeriodEnd},
+		} {
+			if _, err := time.Parse(time.RFC3339, bound.value); err != nil {
+				return fmt.Errorf("%s must be RFC3339", bound.flag)
+			}
 		}
 	}
 
@@ -92,7 +93,7 @@ func runAnalyticsServices(cmd *cobra.Command, args []string) error {
 
 	query := url.Values{}
 	query.Set("limit", strconv.Itoa(analyticsServicesLimit))
-	if analyticsServicesPeriodStart != "" {
+	if hasPeriod {
 		query.Set("period_start", analyticsServicesPeriodStart)
 		query.Set("period_end", analyticsServicesPeriodEnd)
 	}

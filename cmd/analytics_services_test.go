@@ -222,6 +222,8 @@ func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
 		{"end without start", []string{"--period-end", "2026-11-08T00:00:00Z"}, "--period-start and --period-end must be set together"},
 		{"start not a timestamp", []string{"--period-start", "yesterday", "--period-end", "2026-11-08T00:00:00Z"}, "--period-start must be RFC3339"},
 		{"end is a date only", []string{"--period-start", "2026-11-01T00:00:00Z", "--period-end", "2026-11-08"}, "--period-end must be RFC3339"},
+		{"both given empty", []string{"--period-start=", "--period-end="}, "--period-start must be RFC3339"},
+		{"start given empty", []string{"--period-start=", "--period-end", "2026-11-08T00:00:00Z"}, "--period-start must be RFC3339"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
