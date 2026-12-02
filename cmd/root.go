@@ -160,14 +160,14 @@ func Execute() {
 
 // markUsageErrors gives cobra's own checks on arguments and required flags the usage exit code, on c and every command under it.
 func markUsageErrors(c *cobra.Command) {
-	if validate := c.Args; validate != nil {
+	if validate := c.Args; validate != nil || c.RunE != nil {
+		// Required flags are checked here, in the argument stage, so a mistyped command fails before credentials are resolved.
 		c.Args = func(cmd *cobra.Command, args []string) error {
-			return asUsageError(validate(cmd, args))
-		}
-	}
-	if c.RunE != nil && c.PreRunE == nil {
-		// Cobra checks required flags right after this hook and returns a plain error, so the check runs here first.
-		c.PreRunE = func(cmd *cobra.Command, _ []string) error {
+			if validate != nil {
+				if err := validate(cmd, args); err != nil {
+					return asUsageError(err)
+				}
+			}
 			return asUsageError(cmd.ValidateRequiredFlags())
 		}
 	}

@@ -93,6 +93,25 @@ func TestBadArgumentsExitWithUsageCode(t *testing.T) {
 	}
 }
 
+// The caller's mistake is reported before a missing credential: fixing the command comes first.
+func TestMissingRequiredFlagWinsOverMissingCredentials(t *testing.T) {
+	markUsageErrors(rootCmd)
+	t.Setenv("OLLYGARDEN_API_KEY", "")
+	t.Setenv("OLLYGARDEN_CONTEXT", "")
+	t.Setenv("OLLYGARDEN_CONFIG", t.TempDir()+"/config.yaml")
+
+	_, _, err := executeCommand("webhooks", "create")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "required flag(s)")
+	assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
+
+	_, _, err = executeCommand("webhooks", "create", "--name", "n", "--url", "https://example.com")
+
+	require.Error(t, err)
+	assert.Equal(t, exitcode.Auth, handleRootErr(err, io.Discard), "with the flags present the missing credential is the error")
+}
+
 // A failure that is not bad input keeps the general code.
 func TestNonUsageFailureKeepsGeneralCode(t *testing.T) {
 	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
