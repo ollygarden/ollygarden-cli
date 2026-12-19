@@ -59,7 +59,7 @@ jobs:
           git config --global url."https://git:${{ secrets.GO_GITHUB_TOKEN }}@github.com".insteadOf "https://github.com"
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.15.0
 
