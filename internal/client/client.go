@@ -143,6 +143,9 @@ type ResponseMeta struct {
 	Timestamp         string `json:"timestamp,omitempty"`
 	Total             int    `json:"total,omitempty"`
 	HasMore           bool   `json:"has_more,omitempty"`
+	HiddenCount       int    `json:"hidden_count,omitempty"`
+	HiddenCountCapped bool   `json:"hidden_count_capped,omitempty"`
+	Capped            bool   `json:"capped,omitempty"`
 	TraceID           string `json:"trace_id,omitempty"`
 	NextCursor        string `json:"next_cursor,omitempty"`
 	SnapshotExpiresAt string `json:"snapshot_expires_at,omitempty"`

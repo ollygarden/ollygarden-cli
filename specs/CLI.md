@@ -34,6 +34,7 @@ ollygarden
 │   └── log-volume <id>                 # GET /services/{id}/analytics/log-volume
 ├── insights
 │   ├── list                            # GET /insights
+│   ├── counts                          # GET /insights/counts
 │   ├── get <id>                        # GET /insights/{id}
 │   └── summary <id>                    # GET /insights/{id}/summary
 ├── analytics
@@ -399,6 +400,34 @@ not mean there are no metric-related problems.
 |---|---|
 
 Snapshot pagination cannot be combined with a non-zero `--offset`. JSON mode returns one untouched API envelope so `meta.next_cursor` and `meta.snapshot_expires_at` remain available; continue by passing the cursor and the same filters/sort. `--all` owns traversal and cleanup and therefore cannot be combined with `--json`. If `--max-pages` stops early, traversal fails after a page, or the process receives SIGINT/SIGTERM after a page, the CLI idempotently releases the unfinished snapshot. HTTP 410 means the cursor is invalid or expired: restart with `--snapshot`, no cursor, and no non-zero offset. HTTP 503 means snapshot capacity is temporarily exhausted; retry shortly or narrow the query.
+
+---
+
+### 3.13a `ollygarden insights counts`
+
+```
+ollygarden insights counts --group-by <dimension> [flags]
+```
+
+| Flag | Type | Default | Required | Description |
+|---|---|---|---|---|
+| `--group-by` | string | | **yes** | Dimension to group by: `insight_type`, `impact`, `signal_type` |
+| `--service-id` | UUID | | no | Filter by service |
+| `--status` | string | | no | Comma-separated: `active`, `archived`, `muted`. Counts only active insights when omitted |
+| `--insight-type` | string | | no | 1-100 comma-separated exact insight type names (each 1-128 characters) |
+| `--signal-type` | string | | no | `trace`, `metric`, `log`, `resource` |
+| `--impact` | string | | no | Comma-separated: `Critical`, `Important`, `Normal`, `Low` |
+| `--date-from` | RFC3339 | | no | Filter `created_at` >= this date |
+| `--date-to` | RFC3339 | | no | Filter `created_at` <= this date |
+
+Human mode prints a two-column table ordered by count descending: `TYPE`,
+`IMPACT`, or `SIGNAL` (matching `--group-by`) and `COUNT`. If the server sets
+`meta.capped` (more than 100 groups), a warning is printed to stderr so counts
+are not mistaken for an organization total. `--json` prints the full API
+response envelope unchanged; `--quiet` suppresses all output.
+
+| API | `GET /api/v1/insights/counts?group_by=&service_id=&status=&insight_type=&signal_type=&impact=&date_from=&date_to=` |
+|---|---|
 
 ---
 
