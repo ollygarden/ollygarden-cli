@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -100,7 +99,7 @@ func TestInsightsCountsFiltersForwarded(t *testing.T) {
 }
 
 func TestInsightsCountsJSONPreservesMetadata(t *testing.T) {
-	body := `{"data":[{"key":"missing-service-name","count":12}],"meta":{"trace_id":"tr1","capped":true,"hidden_count":5,"hidden_count_capped":true}}`
+	body := `{"data":[{"key":"missing-service-name","count":12}],"meta":{"trace_id":"tr1","capped":false,"hidden_count":0,"hidden_count_capped":false,"extra_field":"kept"}}`
 	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(body))
@@ -109,14 +108,7 @@ func TestInsightsCountsJSONPreservesMetadata(t *testing.T) {
 	out, stderr, err := executeCommand("insights", "counts", "--group-by", "insight_type", "--json")
 	require.NoError(t, err)
 	assert.Empty(t, stderr)
-
-	var envelope client.APIResponse
-	require.NoError(t, json.Unmarshal([]byte(out), &envelope))
-	assert.Equal(t, "tr1", envelope.Meta.TraceID)
-	assert.True(t, envelope.Meta.Capped)
-	assert.Equal(t, 5, envelope.Meta.HiddenCount)
-	assert.True(t, envelope.Meta.HiddenCountCapped)
-	assert.Contains(t, string(envelope.Data), "missing-service-name")
+	assert.JSONEq(t, body, out)
 }
 
 func TestInsightsCountsQuiet(t *testing.T) {

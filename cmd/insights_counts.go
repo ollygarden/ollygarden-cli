@@ -94,8 +94,7 @@ func runInsightsCounts(cmd *cobra.Command, args []string) error {
 	}
 
 	if f.IsJSON() {
-		raw, _ := json.Marshal(apiResp)
-		f.PrintJSON(raw)
+		f.PrintJSON(apiResp.Raw)
 		return nil
 	}
 

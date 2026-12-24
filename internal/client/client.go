@@ -137,14 +137,14 @@ type APIResponse struct {
 	Data  json.RawMessage `json:"data"`
 	Meta  ResponseMeta    `json:"meta"`
 	Links json.RawMessage `json:"links,omitempty"`
+	// Raw preserves the unmodified server JSON envelope for --json passthrough.
+	Raw json.RawMessage `json:"-"`
 }
 
 type ResponseMeta struct {
 	Timestamp         string `json:"timestamp,omitempty"`
 	Total             int    `json:"total,omitempty"`
 	HasMore           bool   `json:"has_more,omitempty"`
-	HiddenCount       int    `json:"hidden_count,omitempty"`
-	HiddenCountCapped bool   `json:"hidden_count_capped,omitempty"`
 	Capped            bool   `json:"capped,omitempty"`
 	TraceID           string `json:"trace_id,omitempty"`
 	NextCursor        string `json:"next_cursor,omitempty"`
@@ -183,5 +183,6 @@ func ParseResponse(resp *http.Response) (*APIResponse, error) {
 	if err := json.Unmarshal(body, &apiResp); err != nil {
 		return nil, fmt.Errorf("parsing response: %w", err)
 	}
+	apiResp.Raw = bytes.TrimSpace(body)
 	return &apiResp, nil
 }
