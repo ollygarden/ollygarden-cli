@@ -1053,9 +1053,14 @@ Error: <human message>
 {"error":{"code":"SERVICE_NOT_FOUND","message":"Service not found"},"meta":{"timestamp":"...","trace_id":"..."}}
 ```
 
-Missing API key (exit 3):
+Missing credentials (exit 3):
 ```
-Error: OLLYGARDEN_API_KEY not set. Export it: export OLLYGARDEN_API_KEY=og_sk_...
+Error: No credentials configured. Run "ollygarden auth login" or set OLLYGARDEN_API_KEY. Get a token at https://ollygarden.app/settings.
+```
+
+Missing credentials with `--json`:
+```json
+{"error":{"code":"NO_CREDENTIALS","message":"No credentials configured. Run \"ollygarden auth login\" or set OLLYGARDEN_API_KEY. Get a token at https://ollygarden.app/settings."},"meta":{}}
 ```
 
 ### CLI-emitted error codes
