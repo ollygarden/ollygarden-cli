@@ -320,6 +320,16 @@ func TestHandleRootErr_AuthErrorPrintsOnce(t *testing.T) {
 	assert.True(t, strings.HasPrefix(buf.String(), "Error: "))
 }
 
+func TestHandleRootErr_AuthErrorPrintsEnvelopeInJSONMode(t *testing.T) {
+	jsonMode = true
+	t.Cleanup(func() { jsonMode = false })
+
+	var buf bytes.Buffer
+	code := handleRootErr(auth.ErrConfigUnreadable("/etc/og.yaml", errors.New("yaml: line 1")), &buf)
+	assert.Equal(t, exitcode.Config, code)
+	assert.JSONEq(t, `{"error":{"code":"CONFIG_UNREADABLE","message":"Cannot read config file at /etc/og.yaml. Inspect or remove the file to recover.: yaml: line 1"},"meta":{}}`, buf.String())
+}
+
 func TestHandleRootErr_GenericErrorPrintsOnce(t *testing.T) {
 	var buf bytes.Buffer
 	code := handleRootErr(errors.New("boom"), &buf)
