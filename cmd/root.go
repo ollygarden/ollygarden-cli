@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/ollygarden/ollygarden-cli/internal/client"
 	"github.com/ollygarden/ollygarden-cli/internal/config"
 	"github.com/ollygarden/ollygarden-cli/internal/exitcode"
+	"github.com/ollygarden/ollygarden-cli/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -223,7 +225,10 @@ func handleRootErr(err error, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitcode.Usage
 	case errors.As(err, &authErr):
-		fmt.Fprintln(stderr, "Error: "+authErr.Error())
+		raw, _ := json.Marshal(client.ErrorResponse{
+			Error: client.ErrorDetail{Code: authErr.Code, Message: authErr.Error()},
+		})
+		output.New(nil, stderr, jsonMode, quiet).PrintError("Error: "+authErr.Error(), raw)
 		return authErr.ExitCode
 	case errors.As(err, &apiErr):
 		return apiErr.ExitCode()

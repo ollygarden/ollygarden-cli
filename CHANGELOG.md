@@ -21,6 +21,7 @@ file records the curated, human-readable summary.
 - `--help` shows boolean flags as `--json[=true|false]`, and the flag column is wider to fit. How flags are parsed is unchanged.
 - An API error that rejects a parameter shows the API's reason after the message, for example `Error: Invalid limit parameter: limit must not exceed 100`.
 - `webhooks test` shows why a test delivery got no response (`Error: blocked_destination`, `timeout`, `tls_error`, or `connection_failed`) with a one-line hint, and no longer prints the `Response Body` row the API stopped returning.
+- With `--json`, an error the CLI raises itself, such as missing credentials, is printed to stderr as the `{error, meta}` envelope, not as plain text.
 
 ## [0.1.0] - 2026-04-21
 
