@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/ollygarden/ollygarden-cli/internal/client"
@@ -20,6 +21,7 @@ var (
 	insightsCountsImpact      string
 	insightsCountsDateFrom    string
 	insightsCountsDateTo      string
+	insightsCountsDateField   string
 )
 
 type insightsCountGroup struct {
@@ -28,6 +30,7 @@ type insightsCountGroup struct {
 }
 
 var insightCountGroupBys = []string{"insight_type", "impact", "signal_type"}
+var insightCountsDateFields = []string{"created_at", "detected_ts"}
 
 var countsGroupByHeader = map[string]string{
 	"insight_type": "TYPE",
@@ -45,13 +48,14 @@ var insightsCountsCmd = &cobra.Command{
 func init() {
 	insightsCmd.AddCommand(insightsCountsCmd)
 	insightsCountsCmd.Flags().StringVar(&insightsCountsGroupBy, "group-by", "", "Group counts by this field (required: insight_type, impact, signal_type)")
-	insightsCountsCmd.Flags().StringVar(&insightsCountsServiceID, "service-id", "", "Filter by service ID")
+	insightsCountsCmd.Flags().StringVar(&insightsCountsServiceID, "service-id", "", "Filter by service ID (UUID)")
 	insightsCountsCmd.Flags().StringVar(&insightsCountsStatus, "status", "", "Filter by status (comma-separated: active, archived, muted; defaults to active only when omitted)")
 	insightsCountsCmd.Flags().StringVar(&insightsCountsInsightType, "insight-type", "", "Filter by exact insight type names (comma-separated, 1-100 values, each 1-128 characters)")
 	insightsCountsCmd.Flags().StringVar(&insightsCountsSignalType, "signal-type", "", "Filter by signal type (trace, metric, log, resource). Each names where the finding lives in the OTLP model, not which signal carried the evidence: a resource-attribute finding is always \"resource\", even if what it describes is a metric.")
 	insightsCountsCmd.Flags().StringVar(&insightsCountsImpact, "impact", "", "Filter by impact (comma-separated: Critical, Important, Normal, Low)")
-	insightsCountsCmd.Flags().StringVar(&insightsCountsDateFrom, "date-from", "", "Filter created_at >= this date (RFC3339)")
-	insightsCountsCmd.Flags().StringVar(&insightsCountsDateTo, "date-to", "", "Filter created_at <= this date (RFC3339)")
+	insightsCountsCmd.Flags().StringVar(&insightsCountsDateFrom, "date-from", "", "Filter on or after this date (RFC3339)")
+	insightsCountsCmd.Flags().StringVar(&insightsCountsDateTo, "date-to", "", "Filter on or before this date (RFC3339)")
+	insightsCountsCmd.Flags().StringVar(&insightsCountsDateField, "date-field", "", "Apply date bounds to created_at (default) or detected_ts")
 }
 
 func insightsCountsFilters() insightsFilterFlags {
@@ -71,16 +75,26 @@ func runInsightsCounts(cmd *cobra.Command, args []string) error {
 	if !ok {
 		return usageErrorf("--group-by is required and must be one of: insight_type, impact, signal_type")
 	}
-	if err := insightsCountsFilters().validate(); err != nil {
+	filters := insightsCountsFilters()
+	if filters.serviceID != "" && !roseUUIDPattern.MatchString(filters.serviceID) {
+		return usageErrorf("--service-id must be a UUID")
+	}
+	if err := filters.validate(); err != nil {
 		return err
+	}
+
+	query := url.Values{}
+	query.Set("group_by", insightsCountsGroupBy)
+	filters.applyQuery(query)
+	if cmd.Flags().Changed("date-field") {
+		if !slices.Contains(insightCountsDateFields, insightsCountsDateField) {
+			return usageErrorf("--date-field must be one of: created_at, detected_ts")
+		}
+		query.Set("date_field", insightsCountsDateField)
 	}
 
 	c := NewClient()
 	f := output.New(cmd.OutOrStdout(), cmd.ErrOrStderr(), jsonMode, quiet)
-
-	query := url.Values{}
-	query.Set("group_by", insightsCountsGroupBy)
-	insightsCountsFilters().applyQuery(query)
 
 	resp, err := c.Get(cmd.Context(), "/insights/counts", query)
 	if err != nil {
@@ -114,7 +128,7 @@ func runInsightsCounts(cmd *cobra.Command, args []string) error {
 	f.PrintTable([]string{header, "COUNT"}, rows)
 
 	if apiResp.Meta.Capped {
-		fmt.Fprintln(cmd.ErrOrStderr(), "# Warning: group cap reached; counts are truncated, not a total.")
+		fmt.Fprintln(cmd.ErrOrStderr(), "# Warning: group cap reached. Additional groups were omitted.")
 	}
 
 	return nil

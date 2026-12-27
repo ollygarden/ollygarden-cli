@@ -94,6 +94,7 @@ func TestFlagValuesMatchOpenAPI(t *testing.T) {
 		{"insights counts", "--status", insightStatuses, doc.queryEnum("/v1/insights/counts", "status")},
 		{"insights counts", "--impact", insightImpacts, doc.queryEnum("/v1/insights/counts", "impact")},
 		{"insights counts", "--signal-type", insightSignalTypes, doc.queryEnum("/v1/insights/counts", "signal_type")},
+		{"insights counts", "--date-field", insightCountsDateFields, doc.queryEnum("/v1/insights/counts", "date_field")},
 		{"analytics log-volume", "--period", slices.Collect(maps.Keys(validLogVolumePeriods)), doc.queryEnum("/v1/analytics/log-volume", "period")},
 		{"services grouped", "--sort", slices.Collect(maps.Keys(allowedSorts)), doc.queryEnum("/v1/services/grouped", "sort")},
 		{"services grouped", "--order", servicesGroupedOrders, doc.queryEnum("/v1/services/grouped", "order")},

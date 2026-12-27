@@ -10,29 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func setupInsightsCountsServer(t *testing.T, handler http.HandlerFunc) {
-	t.Helper()
-	oldGroupBy := insightsCountsGroupBy
-	oldServiceID := insightsCountsServiceID
-	oldStatus := insightsCountsStatus
-	oldInsightType := insightsCountsInsightType
-	oldSignalType := insightsCountsSignalType
-	oldImpact := insightsCountsImpact
-	oldDateFrom := insightsCountsDateFrom
-	oldDateTo := insightsCountsDateTo
-	setupAPIServer(t, handler)
-	t.Cleanup(func() {
-		insightsCountsGroupBy = oldGroupBy
-		insightsCountsServiceID = oldServiceID
-		insightsCountsStatus = oldStatus
-		insightsCountsInsightType = oldInsightType
-		insightsCountsSignalType = oldSignalType
-		insightsCountsImpact = oldImpact
-		insightsCountsDateFrom = oldDateFrom
-		insightsCountsDateTo = oldDateTo
-	})
-}
-
 func countsResponse(groups string, capped bool) string {
 	return `{"data":[` + groups + `],"meta":{"trace_id":"tr1","capped":` + btoa(capped) + `}}`
 }
@@ -48,10 +25,11 @@ func TestInsightsCountsGroupByValues(t *testing.T) {
 	} {
 		t.Run(tt.groupBy, func(t *testing.T) {
 			body := countsResponse(`{"key":"a","count":3},{"key":"b","count":1}`, false)
-			setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+			setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "/api/v1/insights/counts", r.URL.Path)
 				assert.Equal(t, http.MethodGet, r.Method)
 				assert.Equal(t, tt.groupBy, r.URL.Query().Get("group_by"))
+				assert.False(t, r.URL.Query().Has("date_field"))
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(body))
 			})
@@ -70,37 +48,40 @@ func TestInsightsCountsGroupByValues(t *testing.T) {
 }
 
 func TestInsightsCountsFiltersForwarded(t *testing.T) {
+	const serviceID = "a0b1c2d3-0123-4567-89ab-cdef12345678"
 	body := countsResponse(`{"key":"Critical","count":2}`, false)
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		assert.Equal(t, "impact", q.Get("group_by"))
-		assert.Equal(t, "svc-123", q.Get("service_id"))
+		assert.Equal(t, serviceID, q.Get("service_id"))
 		assert.Equal(t, "active,muted", q.Get("status"))
 		assert.Equal(t, "duplicate-log-records", q.Get("insight_type"))
 		assert.Equal(t, "resource", q.Get("signal_type"))
 		assert.Equal(t, "Critical,Important", q.Get("impact"))
 		assert.Equal(t, "2026-01-01T00:00:00Z", q.Get("date_from"))
 		assert.Equal(t, "2026-02-01T00:00:00Z", q.Get("date_to"))
+		assert.Equal(t, "detected_ts", q.Get("date_field"))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(body))
 	})
 
 	_, _, err := executeCommand("insights", "counts",
 		"--group-by", "impact",
-		"--service-id", "svc-123",
+		"--service-id", serviceID,
 		"--status", "active,muted",
 		"--insight-type", "duplicate-log-records",
 		"--signal-type", "resource",
 		"--impact", "Critical,Important",
 		"--date-from", "2026-01-01T00:00:00Z",
 		"--date-to", "2026-02-01T00:00:00Z",
+		"--date-field", "detected_ts",
 	)
 	require.NoError(t, err)
 }
 
 func TestInsightsCountsJSONPreservesMetadata(t *testing.T) {
 	body := `{"data":[{"key":"missing-service-name","count":12}],"meta":{"trace_id":"tr1","capped":false,"hidden_count":0,"hidden_count_capped":false,"extra_field":"kept"}}`
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(body))
 	})
@@ -113,7 +94,7 @@ func TestInsightsCountsJSONPreservesMetadata(t *testing.T) {
 
 func TestInsightsCountsQuiet(t *testing.T) {
 	body := countsResponse(`{"key":"missing-service-name","count":4}`, true)
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(body))
 	})
@@ -122,11 +103,16 @@ func TestInsightsCountsQuiet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, out)
 	assert.Empty(t, stderr)
+
+	out, stderr, err = executeCommand("insights", "counts", "--group-by", "insight_type", "--quiet", "--json")
+	require.NoError(t, err)
+	assert.JSONEq(t, body, out)
+	assert.Empty(t, stderr)
 }
 
 func TestInsightsCountsCappedWarning(t *testing.T) {
 	body := countsResponse(`{"key":"missing-service-name","count":4}`, true)
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(body))
 	})
@@ -134,7 +120,7 @@ func TestInsightsCountsCappedWarning(t *testing.T) {
 	out, stderr, err := executeCommand("insights", "counts", "--group-by", "insight_type")
 	require.NoError(t, err)
 	assert.Contains(t, out, "missing-service-name")
-	assert.Contains(t, stderr, "group cap reached")
+	assert.Contains(t, stderr, "Additional groups were omitted.")
 }
 
 func TestInsightsCountsInvalidFiltersBeforeRequest(t *testing.T) {
@@ -156,7 +142,7 @@ func TestInsightsCountsInvalidFiltersBeforeRequest(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+			setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 				t.Error("no request expected")
 			})
 			args := append([]string{"insights", "counts"}, tt.args...)
@@ -169,7 +155,7 @@ func TestInsightsCountsInvalidFiltersBeforeRequest(t *testing.T) {
 
 func TestInsightsCounts401(t *testing.T) {
 	body := `{"error":{"code":"INVALID_API_KEY","message":"Invalid API key"},"meta":{"trace_id":"t1"}}`
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(body))
 	})
@@ -184,7 +170,7 @@ func TestInsightsCounts401(t *testing.T) {
 
 func TestInsightsCounts500(t *testing.T) {
 	body := `{"error":{"code":"INTERNAL_ERROR","message":"Internal server error"},"meta":{"trace_id":"t2"}}`
-	setupInsightsCountsServer(t, func(w http.ResponseWriter, r *http.Request) {
+	setupAPIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(body))
 	})
@@ -209,4 +195,5 @@ func TestInsightsCountsHelp(t *testing.T) {
 	assert.Contains(t, out, "--impact")
 	assert.Contains(t, out, "--date-from")
 	assert.Contains(t, out, "--date-to")
+	assert.Contains(t, out, "--date-field")
 }
