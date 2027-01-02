@@ -237,7 +237,9 @@ Use the UUID shown by `api-keys list`. The CLI looks up the active key and
 shows its masked preview and quoted description before revocation. API key
 literals in the description are redacted. When the preview matches the current
 credential, or the CLI cannot safely compare previews, `--force` is required.
-Distinct keys can share a preview.
+Distinct keys can share a preview. The CLI scans until an empty page when the
+list response omits a total. If the total changes during a scan that misses the
+target, the CLI retries the lookup once before reporting the result.
 
 Human mode writes the confirmation prompt or, with `--confirm`, a brief notice
 to stderr. Revocation success is reported on stderr. On `204 No Content`,
@@ -1102,6 +1104,8 @@ These appear in JSON-mode error envelopes (`error.code`) for failures the CLI su
 | `TOKEN_FILE_NOT_FOUND`  | 2 | `--token-file PATH` doesn't exist or isn't readable |
 | `CONFIRM_REQUIRED`      | 2 | `auth logout --all` in non-TTY without `--confirm` |
 | `FINDING_NOT_FOUND`     | 4 | `rose findings get` — finding ID not present in the repository |
+| `API_KEY_REVOKE_FAILED` | 1 | Revocation lookup or request failed locally, or the key list kept changing |
+| `HTTP_ERROR` | HTTP-derived | API key revocation received an HTTP error without a usable API error envelope |
 | `UPDATE_FAILED`         | 1 | CLI release discovery, verification, or executable replacement failed |
 
 ## 6. Credential Storage

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ollygarden/ollygarden-cli/internal/client"
+	"github.com/ollygarden/ollygarden-cli/internal/output"
 	"github.com/spf13/cobra"
 )
 
@@ -57,8 +59,7 @@ func runAPIKeysRevoke(cmd *cobra.Command, args []string) error {
 	id := strings.ToLower(args[0])
 	key, err := findActiveAPIKey(cmd.Context(), c, id)
 	if err != nil {
-		printAPIError(f, err)
-		return err
+		return reportAPIKeyRevokeError(f, err)
 	}
 
 	// Olive exposes only the final three characters of a minted key. A match
@@ -97,14 +98,15 @@ func runAPIKeysRevoke(cmd *cobra.Command, args []string) error {
 
 	resp, err := c.Delete(cmd.Context(), "/api-keys/"+id)
 	if err != nil {
-		return fmt.Errorf("revoking API key: %w", err)
+		return reportAPIKeyRevokeError(f, fmt.Errorf("revoking API key: %w", err))
 	}
 	if resp.StatusCode != http.StatusNoContent {
-		if _, err := client.ParseResponse(resp); err != nil {
-			printAPIError(f, err)
-			return err
+		if resp.StatusCode >= http.StatusBadRequest {
+			_, err := parseAPIKeyRevokeResponse(resp)
+			return reportAPIKeyRevokeError(f, err)
 		}
-		return fmt.Errorf("revoking API key: unexpected HTTP status %d", resp.StatusCode)
+		defer resp.Body.Close()
+		return reportAPIKeyRevokeError(f, fmt.Errorf("revoking API key: unexpected HTTP status %d", resp.StatusCode))
 	}
 	defer resp.Body.Close()
 	if !f.IsQuiet() && !f.IsJSON() {
@@ -113,7 +115,52 @@ func runAPIKeysRevoke(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func parseAPIKeyRevokeResponse(resp *http.Response) (*client.APIResponse, error) {
+	page, err := client.ParseResponse(resp)
+	if err != nil && resp.StatusCode >= http.StatusBadRequest {
+		if _, ok := err.(*client.APIError); !ok {
+			return nil, &client.APIError{StatusCode: resp.StatusCode}
+		}
+	}
+	return page, err
+}
+
+func reportAPIKeyRevokeError(f *output.Formatter, err error) error {
+	if apiErr, ok := err.(*client.APIError); ok {
+		envelope := apiErr.ErrorResponse
+		if f.IsJSON() && (envelope == nil || strings.TrimSpace(envelope.Error.Code) == "" || strings.TrimSpace(envelope.Error.Message) == "") {
+			raw, _ := json.Marshal(client.ErrorResponse{
+				Error: client.ErrorDetail{Code: "HTTP_ERROR", Message: fmt.Sprintf("HTTP %d", apiErr.StatusCode)},
+			})
+			f.PrintError(apiErr.Error(), raw)
+		} else {
+			printAPIError(f, err)
+		}
+		return err
+	}
+	if !f.IsJSON() {
+		return err
+	}
+	raw, _ := json.Marshal(client.ErrorResponse{
+		Error: client.ErrorDetail{Code: "API_KEY_REVOKE_FAILED", Message: err.Error()},
+	})
+	f.PrintError(err.Error(), raw)
+	return &reportedError{err: err}
+}
+
+var errAPIKeyListChanged = errors.New("the active API key list changed during lookup; run api-keys list and try again")
+
 func findActiveAPIKey(ctx context.Context, c *client.Client, id string) (apiKeyMetadata, error) {
+	key, err := scanActiveAPIKeys(ctx, c, id)
+	if err == errAPIKeyListChanged {
+		return scanActiveAPIKeys(ctx, c, id)
+	}
+	return key, err
+}
+
+func scanActiveAPIKeys(ctx context.Context, c *client.Client, id string) (apiKeyMetadata, error) {
+	var lastTotal int
+	var changed bool
 	query := url.Values{"limit": {"100"}}
 	for offset := 0; ; {
 		query.Set("offset", strconv.Itoa(offset))
@@ -121,9 +168,12 @@ func findActiveAPIKey(ctx context.Context, c *client.Client, id string) (apiKeyM
 		if err != nil {
 			return apiKeyMetadata{}, fmt.Errorf("requesting API keys: %w", err)
 		}
-		page, err := client.ParseResponse(resp)
+		page, err := parseAPIKeyRevokeResponse(resp)
 		if err != nil {
 			return apiKeyMetadata{}, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			return apiKeyMetadata{}, fmt.Errorf("requesting API keys: unexpected HTTP status %d", resp.StatusCode)
 		}
 		var keys []apiKeyMetadata
 		if err := json.Unmarshal(page.Data, &keys); err != nil {
@@ -134,9 +184,18 @@ func findActiveAPIKey(ctx context.Context, c *client.Client, id string) (apiKeyM
 				return key, nil
 			}
 		}
-		// The list sets total and may omit has_more. An empty page can result
-		// from concurrent revocations and cannot advance the offset.
-		if len(keys) == 0 || len(keys) >= page.Meta.Total-offset {
+		// Zero can also mean total was omitted. An unexpectedly empty page
+		// is evidence of a change when an earlier total promised more rows.
+		total := page.Meta.Total
+		if total > 0 {
+			changed = changed || (lastTotal > 0 && total != lastTotal)
+			lastTotal = total
+		}
+		offset += len(keys)
+		if len(keys) == 0 || (total > 0 && offset >= total) {
+			if changed || (len(keys) == 0 && offset > 0 && offset < lastTotal) {
+				return apiKeyMetadata{}, errAPIKeyListChanged
+			}
 			return apiKeyMetadata{}, &client.APIError{
 				StatusCode: http.StatusNotFound,
 				ErrorResponse: &client.ErrorResponse{
@@ -145,6 +204,5 @@ func findActiveAPIKey(ctx context.Context, c *client.Client, id string) (apiKeyM
 				},
 			}
 		}
-		offset += len(keys)
 	}
 }

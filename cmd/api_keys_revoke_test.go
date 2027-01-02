@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ollygarden/ollygarden-cli/internal/auth"
+	"github.com/ollygarden/ollygarden-cli/internal/client"
 	"github.com/ollygarden/ollygarden-cli/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -321,4 +323,165 @@ func TestAPIKeysRevokeHelp(t *testing.T) {
 	assert.Contains(t, out, "revoke <api-key-id>")
 	assert.Contains(t, out, "--confirm")
 	assert.Contains(t, out, "--force")
+}
+
+func TestAPIKeysRevokeListCanOmitTotal(t *testing.T) {
+	for _, targetExists := range []bool{true, false} {
+		t.Run(fmt.Sprintf("target exists=%t", targetExists), func(t *testing.T) {
+			var deletes atomic.Int32
+			setupAPIKeysRevokeServer(t, false, "", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					deletes.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				switch r.URL.Query().Get("offset") {
+				case "0":
+					_, _ = fmt.Fprintf(w, `{"data":[%s],"meta":{}}`, apiKeyRevokeMetadata("550e8400-e29b-41d4-a716-446655440000", "og_sk_***aaa"))
+				case "1":
+					if targetExists {
+						_, _ = fmt.Fprintf(w, `{"data":[%s],"meta":{}}`, apiKeyRevokeMetadata(revokeKeyID, "og_sk_***bbb"))
+					} else {
+						_, _ = fmt.Fprint(w, `{"data":[],"meta":{"trace_id":"second-page"}}`)
+					}
+				default:
+					t.Errorf("unexpected offset %s", r.URL.Query().Get("offset"))
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			})
+			_, stderr, err := executeCommand("api-keys", "revoke", revokeKeyID, "--confirm", "--json")
+			if targetExists {
+				require.NoError(t, err)
+				assert.EqualValues(t, 1, deletes.Load())
+			} else {
+				require.Error(t, err)
+				assert.Equal(t, 4, handleRootErr(err, nil))
+				assert.Contains(t, stderr, "second-page")
+				assert.Zero(t, deletes.Load())
+			}
+		})
+	}
+}
+
+func TestAPIKeysRevokeRetriesUnstableLookupOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		second string
+		exit   int
+	}{
+		{name: "target moves into first page", second: "found"},
+		{name: "stable miss", second: "missing", exit: 4},
+		{name: "unstable miss", second: "changed", exit: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var starts, deletes atomic.Int32
+			setupAPIKeysRevokeServer(t, false, "", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					deletes.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				var id = "550e8400-e29b-41d4-a716-446655440000"
+				var total int
+				switch r.URL.Query().Get("offset") {
+				case "0":
+					total = 2
+					switch starts.Add(1) {
+					case 1:
+					case 2:
+						switch tc.second {
+						case "found":
+							id = revokeKeyID
+						case "missing":
+							total = 1
+						}
+					default:
+						t.Error("unexpected third scan")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+				case "1":
+					total = 1
+				default:
+					t.Errorf("unexpected offset %s", r.URL.Query().Get("offset"))
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"data":[%s],"meta":{"total":%d}}`, apiKeyRevokeMetadata(id, "og_sk_***bbb"), total)
+			})
+			_, stderr, err := executeCommand("api-keys", "revoke", revokeKeyID, "--confirm", "--json")
+			assert.EqualValues(t, 2, starts.Load())
+			if tc.exit == 0 {
+				require.NoError(t, err)
+				assert.EqualValues(t, 1, deletes.Load())
+				return
+			}
+			require.Error(t, err)
+			var rootStderr strings.Builder
+			assert.Equal(t, tc.exit, handleRootErr(err, &rootStderr))
+			assert.Empty(t, rootStderr.String())
+			assert.Zero(t, deletes.Load())
+			if tc.exit == 1 {
+				assert.Contains(t, stderr, "API_KEY_REVOKE_FAILED")
+				assert.Contains(t, stderr, "run api-keys list and try again")
+			} else {
+				assert.Contains(t, stderr, "API_KEY_NOT_FOUND")
+			}
+		})
+	}
+}
+
+func TestAPIKeysRevokeJSONHandlesLocalAndMalformedErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body, code, message string
+		status, exit                      int
+		truncated                         bool
+	}{
+		{name: "transport", code: "API_KEY_REVOKE_FAILED", message: "requesting API keys", exit: 1},
+		{name: "bad list envelope", method: http.MethodGet, body: `broken`, code: "API_KEY_REVOKE_FAILED", message: "parsing response", status: 200, exit: 1},
+		{name: "bad list data", method: http.MethodGet, body: `{"data":{}}`, code: "API_KEY_REVOKE_FAILED", message: "parsing API keys data", status: 200, exit: 1},
+		{name: "unexpected DELETE success", method: http.MethodDelete, code: "API_KEY_REVOKE_FAILED", message: "unexpected HTTP status 200", status: 200, exit: 1},
+		{name: "missing DELETE error envelope", method: http.MethodDelete, code: "HTTP_ERROR", message: "HTTP 429", status: 429, exit: 5},
+		{name: "incomplete DELETE error envelope", method: http.MethodDelete, body: `{}`, code: "HTTP_ERROR", message: "HTTP 429", status: 429, exit: 5},
+		{name: "null error envelope", method: http.MethodGet, body: `null`, code: "HTTP_ERROR", message: "HTTP 401", status: 401, exit: 3},
+		{name: "truncated list error", method: http.MethodGet, body: `{"error":`, code: "HTTP_ERROR", message: "HTTP 503", status: 503, exit: 6, truncated: true},
+		{name: "truncated DELETE error", method: http.MethodDelete, body: `{"error":`, code: "HTTP_ERROR", message: "HTTP 429", status: 429, exit: 5, truncated: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var deletes atomic.Int32
+			setupAPIKeysRevokeServer(t, false, "", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					deletes.Add(1)
+				}
+				if r.Method == tc.method {
+					if tc.truncated {
+						w.Header().Set("Content-Length", "100")
+					}
+					w.WriteHeader(tc.status)
+					_, _ = fmt.Fprint(w, tc.body)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"data":[%s],"meta":{"total":1}}`, apiKeyRevokeMetadata(revokeKeyID, "og_sk_***bbb"))
+			})
+			args := []string{"api-keys", "revoke", revokeKeyID, "--confirm", "--json"}
+			if tc.method == "" {
+				args = append(args, "--api-url=http://")
+			}
+			out, stderr, err := executeCommand(args...)
+			require.Error(t, err)
+			var rootStderr strings.Builder
+			assert.Equal(t, tc.exit, handleRootErr(err, &rootStderr))
+			assert.Empty(t, rootStderr.String())
+			assert.Empty(t, out)
+			var envelope client.ErrorResponse
+			require.NoError(t, json.Unmarshal([]byte(stderr), &envelope))
+			assert.Equal(t, tc.code, envelope.Error.Code)
+			assert.Contains(t, envelope.Error.Message, tc.message)
+			if tc.method == http.MethodDelete {
+				assert.EqualValues(t, 1, deletes.Load())
+			} else {
+				assert.Zero(t, deletes.Load())
+			}
+		})
+	}
 }
