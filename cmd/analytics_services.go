@@ -14,10 +14,18 @@ import (
 
 var (
 	analyticsServicesLimit       int
+	analyticsServicesPeriod      string
 	analyticsServicesPeriodStart string
 	analyticsServicesPeriodEnd   string
 	analyticsServicesServiceName string
 )
+
+var analyticsServicesPeriods = map[string]time.Duration{
+	"24h": 24 * time.Hour,
+	"7d":  7 * 24 * time.Hour,
+	"30d": 30 * 24 * time.Hour,
+	"90d": 90 * 24 * time.Hour,
+}
 
 type analyticsServicesData struct {
 	PeriodStart string `json:"period_start"`
@@ -53,16 +61,33 @@ var analyticsServicesCmd = &cobra.Command{
 	Short: "List service analytics",
 	Long: `List service analytics: telemetry volume per service, largest first.
 
-Without a period the command covers all retained history. The organization
-total and the percentages always describe the whole organization, also when
+Preset periods end at the most recent UTC hour boundary, excluding the current
+partial hour. Without a period the command covers all retained history.
+
+The total and percentages describe the whole organization, even when
 --service-name or --limit narrows the list.`,
-	Args: cobra.NoArgs,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if err := cobra.NoArgs(cmd, args); err != nil {
+			return err
+		}
+		if !cmd.Flags().Changed("period") {
+			return nil
+		}
+		if cmd.Flags().Changed("period-start") || cmd.Flags().Changed("period-end") {
+			return usageErrorf("--period cannot be combined with --period-start or --period-end")
+		}
+		if _, ok := analyticsServicesPeriods[analyticsServicesPeriod]; !ok {
+			return usageErrorf("--period must be one of 24h, 7d, 30d, or 90d")
+		}
+		return nil
+	},
 	RunE: runAnalyticsServices,
 }
 
 func init() {
 	analyticsCmd.AddCommand(analyticsServicesCmd)
 	analyticsServicesCmd.Flags().IntVar(&analyticsServicesLimit, "limit", 50, "Maximum number of results (1-100)")
+	analyticsServicesCmd.Flags().StringVar(&analyticsServicesPeriod, "period", "", "Preset window (24h, 7d, 30d, or 90d). Omit --period-start and --period-end")
 	analyticsServicesCmd.Flags().StringVar(&analyticsServicesPeriodStart, "period-start", "", "Start of the period (RFC3339), rounded down to the hour; needs --period-end")
 	analyticsServicesCmd.Flags().StringVar(&analyticsServicesPeriodEnd, "period-end", "", "Exclusive end of the period (RFC3339), rounded up to the hour; needs --period-start, at most 90 days after it")
 	analyticsServicesCmd.Flags().StringVar(&analyticsServicesServiceName, "service-name", "", "Only this service, in every namespace and environment")
@@ -96,6 +121,12 @@ func runAnalyticsServices(cmd *cobra.Command, args []string) error {
 	if hasPeriod {
 		query.Set("period_start", analyticsServicesPeriodStart)
 		query.Set("period_end", analyticsServicesPeriodEnd)
+	} else if cmd.Flags().Changed("period") {
+		// Hour-aligned bounds keep the API from rounding beyond the 90-day limit.
+		end := time.Now().UTC().Truncate(time.Hour)
+		start := end.Add(-analyticsServicesPeriods[analyticsServicesPeriod])
+		query.Set("period_start", start.Format(time.RFC3339))
+		query.Set("period_end", end.Format(time.RFC3339))
 	}
 	if analyticsServicesServiceName != "" {
 		query.Set("service_name", analyticsServicesServiceName)

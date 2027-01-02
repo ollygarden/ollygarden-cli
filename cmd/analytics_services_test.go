@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/ollygarden/ollygarden-cli/internal/client"
 	"github.com/ollygarden/ollygarden-cli/internal/exitcode"
@@ -180,6 +181,45 @@ func TestAnalyticsServicesHelp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "List service analytics")
 	assert.Contains(t, out, "--limit")
+	assert.Contains(t, out, "24h, 7d, 30d, or 90d")
+	assert.Contains(t, out, "most recent UTC hour boundary")
+}
+
+func TestAnalyticsServicesPeriodPreset(t *testing.T) {
+	tests := []struct {
+		period string
+		hours  int
+	}{
+		{"24h", 24},
+		{"7d", 168},
+		{"30d", 720},
+		{"90d", 2160},
+	}
+	for _, tt := range tests {
+		t.Run(tt.period, func(t *testing.T) {
+			firstPossibleEnd := time.Now().UTC().Truncate(time.Hour)
+			setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
+				lastPossibleEnd := time.Now().UTC().Truncate(time.Hour)
+				query := r.URL.Query()
+				assert.Len(t, query, 4)
+				assert.Equal(t, "10", query.Get("limit"))
+				assert.Equal(t, "check out", query.Get("service_name"))
+				end, err := time.Parse(time.RFC3339, query.Get("period_end"))
+				if assert.NoError(t, err) {
+					assert.False(t, end.Before(firstPossibleEnd))
+					assert.False(t, end.After(lastPossibleEnd))
+					assert.Equal(t, end.UTC().Truncate(time.Hour).Format(time.RFC3339), query.Get("period_end"))
+					start := end.Add(-time.Duration(tt.hours) * time.Hour)
+					assert.Equal(t, start.UTC().Format(time.RFC3339), query.Get("period_start"))
+				}
+				w.Write([]byte(analyticsServicesResponse("")))
+			})
+
+			_, _, err := executeCommand("analytics", "services", "--period", tt.period,
+				"--limit", "10", "--service-name", "check out")
+			require.NoError(t, err)
+		})
+	}
 }
 
 func TestAnalyticsServicesPeriodAndServiceName(t *testing.T) {
@@ -213,7 +253,8 @@ func TestAnalyticsServicesSendsNoFilterByDefault(t *testing.T) {
 
 func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
 	setupAnalyticsServicesServer(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("should not reach server with an invalid period")
+		t.Error("should not reach server with an invalid period")
+		w.WriteHeader(http.StatusBadRequest)
 	})
 
 	tests := []struct {
@@ -227,6 +268,12 @@ func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
 		{"end is a date only", []string{"--period-start", "2026-11-01T00:00:00Z", "--period-end", "2026-11-08"}, "--period-end must be RFC3339"},
 		{"both given empty", []string{"--period-start=", "--period-end="}, "--period-start must be RFC3339"},
 		{"start given empty", []string{"--period-start=", "--period-end", "2026-11-08T00:00:00Z"}, "--period-start must be RFC3339"},
+		{"empty preset", []string{"--period="}, "--period must be one of 24h, 7d, 30d, or 90d"},
+		{"unknown preset", []string{"--period", "1h"}, "--period must be one of 24h, 7d, 30d, or 90d"},
+		{"preset with only start", []string{"--period", "7d", "--period-start", "2026-11-01T00:00:00Z"}, "--period cannot be combined with --period-start or --period-end"},
+		{"preset with only end", []string{"--period", "7d", "--period-end", "2026-11-08T00:00:00Z"}, "--period cannot be combined with --period-start or --period-end"},
+		{"preset with both bounds", []string{"--period", "7d", "--period-start", "2026-11-01T00:00:00Z", "--period-end", "2026-11-08T00:00:00Z"}, "--period cannot be combined with --period-start or --period-end"},
+		{"preset with empty bound", []string{"--period", "7d", "--period-end="}, "--period cannot be combined with --period-start or --period-end"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,6 +284,20 @@ func TestAnalyticsServicesInvalidPeriod(t *testing.T) {
 			assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
 		})
 	}
+}
+
+func TestAnalyticsServicesPresetValidationPrecedesAuth(t *testing.T) {
+	t.Setenv("OLLYGARDEN_API_KEY", "")
+	t.Setenv("OLLYGARDEN_CONTEXT", "")
+	t.Setenv("OLLYGARDEN_CONFIG", t.TempDir()+"/config.yaml")
+
+	_, _, err := executeCommand("analytics", "services", "--period=1h")
+	require.ErrorContains(t, err, "--period must be one of")
+	assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
+
+	_, _, err = executeCommand("analytics", "services", "--period=7d", "--period-end=")
+	require.ErrorContains(t, err, "--period cannot be combined")
+	assert.Equal(t, exitcode.Usage, handleRootErr(err, io.Discard))
 }
 
 func TestAnalyticsServicesOrganizationTotal(t *testing.T) {
