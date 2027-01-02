@@ -8,6 +8,9 @@ insights, analytics, organization, authentication, and webhook workflows.
 
 ## General
 
+- Before implementing a non-chore change, make sure it has a Linear issue. Treat changes to defaults, behavior, APIs, or repository guidance as non-chores.
+- Before committing, run `/simplify` or the `code-simplicity-reviewer` skill and get a fresh independent adversarial review. Fix verified findings and rerun the affected checks.
+- Get a fresh `context-engineer` review when repository agent guidance or skills change or become stale.
 - `specs/CLI.md` is the source of truth for every command. Read it before implementing or modifying any subcommand.
 - `specs/CLI_GUIDELINES.md` defines extension rules. Follow the 8-point checklist (§6) when adding a subcommand.
 - API schemas live at `https://api.ollygarden.cloud/openapi.json` — fetch it when you need request/response types (see "Before Adding a New Command" below).
@@ -56,7 +59,7 @@ golangci-lint run
 
 ## Errors & Exit Codes
 
-- Exit codes: 0=success, 1=general, 2=usage, 3=auth, 4=not-found, 5=rate-limit, 6=server. See `specs/CLI.md` §5 for full mapping.
+- Exit codes: 0=success, 1=general, 2=usage, 3=auth, 4=not-found, 5=rate-limit, 6=server, 7=config. See `specs/CLI.md` §5 for full mapping.
 - Human errors to stderr: `Error: <message>`. Include `trace_id` when available.
 - Never add new exit codes without updating `specs/CLI.md`.
 - Validate flags early, before any network I/O. Bad input → exit 2 with actionable message.
