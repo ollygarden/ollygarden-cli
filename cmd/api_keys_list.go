@@ -22,6 +22,7 @@ type apiKeyMetadata struct {
 	Description string `json:"description"`
 	CreatedAt   string `json:"created_at"`
 	LastSeenAt  string `json:"last_seen_at"`
+	IsActive    *bool  `json:"is_active"`
 }
 
 var apiKeysListCmd = &cobra.Command{

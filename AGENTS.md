@@ -85,11 +85,8 @@ golangci-lint run
 
 ## Safety
 
-- `webhooks delete` is the only destructive command. It requires interactive confirmation (TTY) or `--confirm` flag.
-- Non-TTY without `--confirm` → exit 2: `Error: --confirm required for non-interactive webhook deletion`.
+- Destructive operations require interactive confirmation (TTY) or `--confirm`. Follow the [implementation rules](specs/CLI_GUIDELINES.md#5-destructive-operation-safety) and [command-specific behavior](specs/CLI.md#7-safety-rules-for-destructive-operations).
 - `--quiet` never suppresses confirmation prompts.
-- Prompt format: `Delete webhook "<name>" (id: <id>)? [y/N]:` — default No.
-- If a new DELETE endpoint is added, apply the same confirmation pattern.
 
 ## Before Adding a New Command
 
