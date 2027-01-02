@@ -34,6 +34,7 @@ ollygarden
 │   └── log-volume <id>                 # GET /services/{id}/analytics/log-volume
 ├── insights
 │   ├── list                            # GET /insights
+│   ├── counts                          # GET /insights/counts
 │   ├── get <id>                        # GET /insights/{id}
 │   └── summary <id>                    # GET /insights/{id}/summary
 ├── analytics
@@ -399,6 +400,37 @@ not mean there are no metric-related problems.
 |---|---|
 
 Snapshot pagination cannot be combined with a non-zero `--offset`. JSON mode returns one untouched API envelope so `meta.next_cursor` and `meta.snapshot_expires_at` remain available; continue by passing the cursor and the same filters/sort. `--all` owns traversal and cleanup and therefore cannot be combined with `--json`. If `--max-pages` stops early, traversal fails after a page, or the process receives SIGINT/SIGTERM after a page, the CLI idempotently releases the unfinished snapshot. HTTP 410 means the cursor is invalid or expired: restart with `--snapshot`, no cursor, and no non-zero offset. HTTP 503 means snapshot capacity is temporarily exhausted; retry shortly or narrow the query.
+
+---
+
+### 3.13a `ollygarden insights counts`
+
+```
+ollygarden insights counts --group-by <dimension> [flags]
+```
+
+| Flag | Type | Default | Required | Description |
+|---|---|---|---|---|
+| `--group-by` | string | | **yes** | Dimension to group by: `insight_type`, `impact`, `signal_type` |
+| `--service-id` | UUID | | no | Filter by service using its hyphenated UUID |
+| `--status` | string | | no | Comma-separated: `active`, `archived`, `muted`. Counts only active insights when omitted |
+| `--insight-type` | string | | no | 1-100 comma-separated exact insight type names (each 1-128 characters) |
+| `--signal-type` | string | | no | `trace`, `metric`, `log`, `resource` |
+| `--impact` | string | | no | Comma-separated: `Critical`, `Important`, `Normal`, `Low` |
+| `--date-from` | RFC3339 | | no | Filter on or after this date |
+| `--date-to` | RFC3339 | | no | Filter on or before this date |
+| `--date-field` | string | `created_at` | no | Date field for the bounds: `created_at` or `detected_ts`. Bounds on `detected_ts` exclude insights without a detection timestamp |
+
+Human mode prints a two-column table in descending count order. The first
+column is `TYPE`, `IMPACT`, or `SIGNAL`, according to `--group-by`. The second
+column is `COUNT`. If there are more than 100 groups, the API returns the top 100
+and sets `meta.capped`. The CLI warns on stderr that additional groups were
+omitted. `--json` prints the full API response envelope. `--quiet` suppresses
+the table and warning. With `--json`, the CLI still prints the envelope. Errors
+remain visible.
+
+| API | `GET /api/v1/insights/counts?group_by=&service_id=&status=&insight_type=&signal_type=&impact=&date_from=&date_to=&date_field=` |
+|---|---|
 
 ---
 
@@ -1167,6 +1199,9 @@ ollygarden services get 550e8400-e29b-41d4-a716-446655440000 --json | jq '.data.
 
 # 5. List critical active insights from the last 7 days
 ollygarden insights list --status active --insight-type missing-service-name --impact Critical --date-from 2026-02-12T00:00:00Z --sort -detected_ts
+
+# 5b. Count active insights by type
+ollygarden insights counts --group-by insight_type
 
 # 6. Get insight details and extract remediation instructions
 ollygarden insights get a1b2c3d4-5678-90ab-cdef-111111111111 --json | jq '.data.insight_type.remediation_instructions'

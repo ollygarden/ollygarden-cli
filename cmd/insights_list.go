@@ -84,27 +84,7 @@ func runInsightsList(cmd *cobra.Command, args []string) error {
 	query.Set("limit", strconv.Itoa(insightsListLimit))
 	query.Set("offset", strconv.Itoa(insightsListOffset))
 	query.Set("sort", insightsListSort)
-	if insightsListServiceID != "" {
-		query.Set("service_id", insightsListServiceID)
-	}
-	if insightsListStatus != "" {
-		query.Set("status", insightsListStatus)
-	}
-	if insightsListInsightType != "" {
-		query.Set("insight_type", insightsListInsightType)
-	}
-	if insightsListSignalType != "" {
-		query.Set("signal_type", insightsListSignalType)
-	}
-	if insightsListImpact != "" {
-		query.Set("impact", insightsListImpact)
-	}
-	if insightsListDateFrom != "" {
-		query.Set("date_from", insightsListDateFrom)
-	}
-	if insightsListDateTo != "" {
-		query.Set("date_to", insightsListDateTo)
-	}
+	insightsListFilters().applyQuery(query)
 	insightsListSnapshot.apply(query)
 
 	var insights []insightsListItem
@@ -196,12 +176,34 @@ var (
 	insightSortFields  = []string{"created_at", "detected_ts", "updated_at", "impact", "signal_type"}
 )
 
-func validateInsightsListFilters() error {
-	if !csvValuesAllowed(insightsListStatus, insightStatuses...) {
+type insightsFilterFlags struct {
+	serviceID   string
+	status      string
+	insightType string
+	signalType  string
+	impact      string
+	dateFrom    string
+	dateTo      string
+}
+
+func insightsListFilters() insightsFilterFlags {
+	return insightsFilterFlags{
+		serviceID:   insightsListServiceID,
+		status:      insightsListStatus,
+		insightType: insightsListInsightType,
+		signalType:  insightsListSignalType,
+		impact:      insightsListImpact,
+		dateFrom:    insightsListDateFrom,
+		dateTo:      insightsListDateTo,
+	}
+}
+
+func (f insightsFilterFlags) validate() error {
+	if !csvValuesAllowed(f.status, insightStatuses...) {
 		return usageErrorf("--status must contain only: active, archived, muted")
 	}
-	if insightsListInsightType != "" {
-		types := strings.Split(insightsListInsightType, ",")
+	if f.insightType != "" {
+		types := strings.Split(f.insightType, ",")
 		if len(types) > 100 {
 			return usageErrorf("--insight-type must contain between 1 and 100 values")
 		}
@@ -212,25 +214,56 @@ func validateInsightsListFilters() error {
 			}
 		}
 	}
-	if !csvValuesAllowed(insightsListImpact, insightImpacts...) {
+	if !csvValuesAllowed(f.impact, insightImpacts...) {
 		return usageErrorf("--impact must contain only: Critical, Important, Normal, Low")
 	}
-	if insightsListSignalType != "" && !slices.Contains(insightSignalTypes, insightsListSignalType) {
+	if f.signalType != "" && !slices.Contains(insightSignalTypes, f.signalType) {
 		return usageErrorf("--signal-type must be one of: trace, metric, log, resource")
 	}
-	for flag, value := range map[string]string{"--date-from": insightsListDateFrom, "--date-to": insightsListDateTo} {
+	for flag, value := range map[string]string{"--date-from": f.dateFrom, "--date-to": f.dateTo} {
 		if value != "" {
 			if _, err := time.Parse(time.RFC3339, value); err != nil {
 				return usageErrorf("%s must be RFC3339", flag)
 			}
 		}
 	}
-	if insightsListDateFrom != "" && insightsListDateTo != "" {
-		from, _ := time.Parse(time.RFC3339, insightsListDateFrom)
-		to, _ := time.Parse(time.RFC3339, insightsListDateTo)
+	if f.dateFrom != "" && f.dateTo != "" {
+		from, _ := time.Parse(time.RFC3339, f.dateFrom)
+		to, _ := time.Parse(time.RFC3339, f.dateTo)
 		if from.After(to) {
 			return usageErrorf("--date-from must not be after --date-to")
 		}
+	}
+	return nil
+}
+
+func (f insightsFilterFlags) applyQuery(query url.Values) {
+	if f.serviceID != "" {
+		query.Set("service_id", f.serviceID)
+	}
+	if f.status != "" {
+		query.Set("status", f.status)
+	}
+	if f.insightType != "" {
+		query.Set("insight_type", f.insightType)
+	}
+	if f.signalType != "" {
+		query.Set("signal_type", f.signalType)
+	}
+	if f.impact != "" {
+		query.Set("impact", f.impact)
+	}
+	if f.dateFrom != "" {
+		query.Set("date_from", f.dateFrom)
+	}
+	if f.dateTo != "" {
+		query.Set("date_to", f.dateTo)
+	}
+}
+
+func validateInsightsListFilters() error {
+	if err := insightsListFilters().validate(); err != nil {
+		return err
 	}
 	sortField := insightsListSort
 	if strings.HasPrefix(sortField, "+") || strings.HasPrefix(sortField, "-") {
