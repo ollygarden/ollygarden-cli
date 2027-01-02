@@ -23,7 +23,8 @@ ollygarden
 ├── organization                        # GET /organization
 ├── api-keys
 │   ├── list                            # GET /api-keys
-│   └── create                          # POST /api-keys
+│   ├── create                          # POST /api-keys
+│   └── revoke <id>                     # DELETE /api-keys/{id}
 ├── services
 │   ├── list                            # GET /services
 │   ├── grouped                         # GET /services/grouped
@@ -217,6 +218,33 @@ envelope, including the one-time `data.key`. `--quiet` follows the global
 contract and suppresses all successful output, including the one-time key.
 
 | API | `POST /api/v1/api-keys` |
+|---|---|
+
+---
+
+### 3.6c `ollygarden api-keys revoke`
+
+```
+ollygarden api-keys revoke <api-key-id> [--confirm] [--force]
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--confirm` | bool | `false` | Bypass the prompt. Required when stdin is not a TTY. |
+| `--force` | bool | `false` | Allow revocation when the target may be the current credential. Confirmation still applies. |
+
+Use the UUID shown by `api-keys list`. The CLI looks up the active key and
+shows its masked preview and quoted description before revocation. API key
+literals in the description are redacted. When the preview matches the current
+credential, or the CLI cannot safely compare previews, `--force` is required.
+Distinct keys can share a preview.
+
+Human mode writes the confirmation prompt or, with `--confirm`, a brief notice
+to stderr. Revocation success is reported on stderr. On `204 No Content`,
+`--json` and `--quiet` produce no success output. `--quiet` still shows the
+interactive confirmation prompt.
+
+| API | `GET /api/v1/api-keys?limit=&offset=`, then `DELETE /api/v1/api-keys/{id}` |
 |---|---|
 
 ---
@@ -1034,6 +1062,7 @@ version `dev`. There is no update-check opt-out environment variable.
 | `SERVICE_NOT_FOUND` | 404 | 4 |
 | `INSIGHT_NOT_FOUND` | 404 | 4 |
 | `WEBHOOK_NOT_FOUND` | 404 | 4 |
+| `API_KEY_NOT_FOUND` | 404 | 4 |
 | `DELIVERY_NOT_FOUND` | 404 | 4 |
 | `RATE_LIMIT_EXCEEDED` | 429 | 5 |
 | `DATABASE_ERROR` | 500 | 6 |
@@ -1105,16 +1134,24 @@ API key and API URL resolve independently — `--api-url=internal --context=prod
 
 ## 7. Safety Rules for Destructive Operations
 
-`webhooks delete` and `rose repositories deactivate` are destructive in this
-API surface. Finding dismissal is reversible through `findings restore`, so it
-does not require confirmation.
+`api-keys revoke`, `webhooks delete`, and `rose repositories deactivate`
+require destructive-operation confirmation. Finding dismissal is reversible
+through `findings restore`, so it does not require confirmation.
 
 | Rule | Implementation |
 |---|---|
-| **Interactive confirmation** | When stdin is a TTY: prompt `Delete webhook "<name>" (id: <id>)? [y/N]:`. Default is No. |
+| **Interactive confirmation** | Prompt when stdin is a TTY. Default is No. |
 | **`--confirm` flag** | Bypasses the interactive prompt. Required for non-interactive/scripted use. |
-| **Non-TTY without `--confirm`** | Exit code `2`: `Error: --confirm required for non-interactive webhook deletion` |
+| **Non-TTY without `--confirm`** | Exit code `2` before network I/O. |
 | **`--quiet` interaction** | `--quiet` does not suppress the confirmation prompt. |
+
+Webhook deletion uses the prompt `Delete webhook "<name>" (id: <id>)? [y/N]:`.
+The non-interactive error is `Error: --confirm required for non-interactive webhook deletion`.
+
+API key revocation uses the prompt
+`Revoke API key "<description>" (preview: <preview>, id: <id>)? [y/N]:`.
+Non-interactive revocation without `--confirm` fails with exit code 2 before
+network I/O.
 
 Repository deactivation uses the prompt
 `Deactivate repository (id: <id>)? [y/N]:` and non-interactive invocations
@@ -1155,9 +1192,10 @@ ollygarden organization
 # 2. List first 10 services
 ollygarden services list --limit 10
 
-# 2b. List API keys and create a sibling key
+# 2b. List, create, and revoke API keys
 ollygarden api-keys list
 ollygarden api-keys create --description "CI telemetry"
+ollygarden api-keys revoke d4e5f6a7-8901-2345-6789-abcdef012345 --confirm
 
 # 3. Search services in production, output as JSON
 ollygarden services search payment --environment production --json

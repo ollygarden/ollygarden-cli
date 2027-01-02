@@ -135,6 +135,7 @@ ollygarden auth logout --all --confirm       # remove everything
 ollygarden organization                        # your org tier, features, score
 ollygarden api-keys list                       # list active API keys (masked)
 ollygarden api-keys create --description "CI" # create a one-time API key
+ollygarden api-keys revoke <api-key-id>        # revoke with interactive confirmation
 ollygarden services list                       # all services
 ollygarden services get <service-id>           # single service details
 ollygarden insights list --status active       # active insights
