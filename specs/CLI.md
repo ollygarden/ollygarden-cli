@@ -473,9 +473,15 @@ ollygarden analytics services [flags]
 | Flag | Type | Default | Required | Description |
 |---|---|---|---|---|
 | `--limit` | int | 50 | no | Max services (1-100) |
+| `--period` | string | — | no | `24h`, `7d`, `30d`, or `90d`. Mutually exclusive with either explicit period bound |
 | `--period-start` | string | — | no | Start of the period (RFC3339), rounded down to the hour. Needs `--period-end` |
 | `--period-end` | string | — | no | Exclusive end of the period (RFC3339), rounded up to the hour. Needs `--period-start`, at most 90 days after it |
 | `--service-name` | string | — | no | Only this service, in every namespace and environment |
+
+The CLI converts a preset to RFC3339 UTC bounds. Its exclusive end is the most
+recent UTC hour boundary, so it excludes the current partial hour. Each day in
+a preset is 24 hours. An empty or unsupported preset, or a preset combined
+with either explicit bound, exits with code 2 before making a request.
 
 Without a period the command covers all retained history. Human mode prints the period and the organization total on stderr; the total and the percentages describe the whole organization, also when `--service-name` or `--limit` narrows the list.
 
@@ -1182,6 +1188,9 @@ never to the passive check or release asset download hosts.
 ## 9. Examples
 
 ```bash
+# List the 10 services with the most telemetry over the last 168 complete UTC hours
+ollygarden analytics services --period 7d --limit 10
+
 # Organization log volume for the last 24 hours
 ollygarden analytics log-volume --period 24h
 

@@ -148,7 +148,7 @@ ollygarden rose executions review <repository-id> # schedule a code review
 ollygarden rose executions fix <repository-id> --finding-id <finding-id>
 ollygarden rose executions instrument <repository-id> --type minimum
 ollygarden insights summary <insight-id>       # AI-generated summary
-ollygarden analytics services                  # per-service analytics
+ollygarden analytics services --period 7d      # per-service telemetry for the last 168 complete hours
 ollygarden analytics log-volume --period 24h  # organization log volume by severity
 ollygarden services log-volume <id> --period 7d # service log volume by severity
 ollygarden update                              # install a newer stable CLI release
